@@ -186,7 +186,7 @@ export const ReservationsPage: React.FC = () => {
                 ['Guests', String(selected.guests)],
                 ['Pre-Order', selected.hasPreOrder ? selected.orderId ?? 'Yes' : 'No'],
                 ['Booked', formatDateTime(selected.createdAt)],
-                ['Corridor', 'NH 66'],
+                ['Route', 'Kochi — Kozhikode'],
               ].map(([label, value]) => (
                 <div key={label} style={{ backgroundColor: 'var(--bg-card)', borderRadius: 8, padding: '0.65rem 0.85rem' }}>
                   <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.25rem' }}>{label}</div>

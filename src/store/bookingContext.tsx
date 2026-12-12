@@ -1,13 +1,16 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
 import {
   Booking,
+  BookingStatus,
   CartItem,
   MenuItem,
   RestaurantData,
   INITIAL_SAMPLE_BOOKINGS,
   MOCK_MENU_ITEMS,
-  MOCK_RESTAURANTS,
 } from '../data/mockData';
+import { DEMO_MODE, HERO_IMAGE_URI } from '../config';
+import { apiClient, unwrapApiResponse } from '../services/apiClient';
+import { useAuth } from './auth';
 
 export interface NewBookingInput {
   restaurantId: string;
@@ -26,8 +29,92 @@ export interface NewBookingInput {
 export interface RouteSearchState {
   from: string;
   destination: string;
-  distanceKm: number;
-  estimatedDuration: string;
+  distanceKm?: number;
+  estimatedDuration?: string;
+}
+
+interface BackendBookingItemOut {
+  id: string;
+  menu_item_id?: string | null;
+  item_name: string;
+  unit_price: number;
+  quantity: number;
+}
+
+interface BackendBookingOut {
+  id: string;
+  booking_ref: string;
+  user_id: string;
+  restaurant_id: string;
+  restaurant?: {
+    id: string;
+    name: string;
+    cuisine?: string | null;
+    address: string;
+    image_uri?: string | null;
+  } | null;
+  booking_date: string;
+  booking_time: string;
+  guests: number;
+  notes?: string | null;
+  status: string;
+  rejection_reason?: string | null;
+  order_status?: string | null;
+  total_amount: number;
+  items: BackendBookingItemOut[];
+  created_at: string;
+  updated_at: string;
+}
+
+function normalizeBookingStatus(status: string): BookingStatus {
+  if (
+    status === 'pending' ||
+    status === 'confirmed' ||
+    status === 'rejected' ||
+    status === 'completed' ||
+    status === 'cancelled'
+  ) {
+    return status;
+  }
+  return 'pending';
+}
+
+function mapBackendBooking(b: BackendBookingOut): Booking {
+  const restId = b.restaurant_id;
+  return {
+    id: b.id,
+    bookingRef: b.booking_ref,
+    restaurantId: restId,
+    restaurantName: b.restaurant?.name || 'Restaurant',
+    restaurantImage: b.restaurant?.image_uri || HERO_IMAGE_URI,
+    cuisine: b.restaurant?.cuisine || 'Dining',
+    address: b.restaurant?.address || '',
+    date: b.booking_date,
+    time: b.booking_time,
+    guests: b.guests,
+    notes: b.notes || undefined,
+    rejectionReason: b.rejection_reason ?? null,
+    orderStatus: b.order_status ?? null,
+    items: (b.items || []).map((item) => ({
+      menuItem: {
+        id: item.menu_item_id || item.id,
+        restaurantId: restId,
+        name: item.item_name,
+        description: '',
+        price: item.unit_price,
+        category: 'Main Course',
+        isVeg: true,
+        isAvailable: true,
+        imageUri: HERO_IMAGE_URI,
+        prepTimeMinutes: 15,
+      },
+      quantity: item.quantity,
+    })),
+    totalAmount: b.total_amount,
+    status: normalizeBookingStatus(b.status),
+    createdAt: b.created_at,
+    isSimulated: false,
+  };
 }
 
 interface BookingContextType {
@@ -42,15 +129,20 @@ interface BookingContextType {
 
   // Bookings
   bookings: Booking[];
-  createBooking: (input: NewBookingInput) => Booking;
-  cancelBooking: (id: string) => boolean;
+  bookingsLoading: boolean;
+  bookingsError: string | null;
+  refreshBookings: () => Promise<void>;
+  createBooking: (input: NewBookingInput) => Promise<Booking>;
+  cancelBooking: (id: string) => Promise<boolean>;
   getBookingById: (id: string) => Booking | undefined;
 
-  // Active Route
+  // Discovered restaurants & Active Route
+  discoveredRestaurants: RestaurantData[];
+  setDiscoveredRestaurants: (restaurants: RestaurantData[]) => void;
   routeSearch: RouteSearchState;
   setRouteSearch: (state: RouteSearchState) => void;
 
-  // Owner state (for Priority 7 dashboard)
+  // Owner demo state
   menuCatalog: Record<string, MenuItem[]>;
   toggleItemAvailability: (restaurantId: string, itemId: string) => void;
 }
@@ -58,15 +150,60 @@ interface BookingContextType {
 const BookingContext = createContext<BookingContextType | undefined>(undefined);
 
 export function BookingProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
   const [cart, setCart] = useState<Record<string, CartItem[]>>({});
-  const [bookings, setBookings] = useState<Booking[]>(INITIAL_SAMPLE_BOOKINGS);
+  const [bookings, setBookings] = useState<Booking[]>(
+    DEMO_MODE ? INITIAL_SAMPLE_BOOKINGS : []
+  );
+  const [bookingsLoading, setBookingsLoading] = useState(false);
+  const [bookingsError, setBookingsError] = useState<string | null>(null);
+  const [discoveredRestaurants, setDiscoveredRestaurants] = useState<RestaurantData[]>([]);
   const [menuCatalog, setMenuCatalog] = useState<Record<string, MenuItem[]>>(MOCK_MENU_ITEMS);
-  const [routeSearch, setRouteSearch] = useState<RouteSearchState>({
-    from: 'Kochi (Edappally)',
-    destination: 'Kozhikode (Calicut)',
-    distanceKm: 178,
-    estimatedDuration: '4 hr 15 min',
-  });
+  const [routeSearch, setRouteSearch] = useState<RouteSearchState>(
+    DEMO_MODE
+      ? {
+          from: 'Kochi (Edappally)',
+          destination: 'Kozhikode (Calicut)',
+          distanceKm: 178,
+          estimatedDuration: '4 hr 15 min',
+        }
+      : {
+          from: 'Kochi',
+          destination: 'Kozhikode',
+        }
+  );
+
+  const refreshBookings = useCallback(async () => {
+    if (DEMO_MODE) return;
+    if (!user) {
+      setBookings([]);
+      setBookingsError(null);
+      return;
+    }
+
+    setBookingsLoading(true);
+    setBookingsError(null);
+    try {
+      const res = await apiClient.get<BackendBookingOut[]>('/api/v1/bookings/me');
+      const rows = unwrapApiResponse(res, 'Could not load your bookings.');
+      setBookings(rows.map(mapBackendBooking));
+    } catch (err) {
+      setBookingsError(err instanceof Error ? err.message : 'Could not load your bookings.');
+    } finally {
+      setBookingsLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (DEMO_MODE) return;
+    if (user) {
+      refreshBookings();
+    } else {
+      setBookings([]);
+      setCart({});
+      setBookingsError(null);
+    }
+  }, [user, refreshBookings]);
 
   // Cart operations
   const addToCart = (restaurantId: string, item: MenuItem) => {
@@ -145,51 +282,86 @@ export function BookingProvider({ children }: { children: ReactNode }) {
   };
 
   // Booking operations
-  const createBooking = (input: NewBookingInput): Booking => {
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const newBooking: Booking = {
-      id: `DG-2026-${randomSuffix}`,
-      restaurantId: input.restaurantId,
-      restaurantName: input.restaurantName,
-      restaurantImage: input.restaurantImage,
-      cuisine: input.cuisine,
-      address: input.address,
-      date: input.date,
-      time: input.time,
-      guests: Math.max(1, input.guests),
-      notes: input.notes,
-      items: input.items,
-      totalAmount: input.totalAmount,
-      status: 'confirmed',
-      createdAt: new Date().toISOString(),
-      isSimulated: true,
-    };
+  const createBooking = async (input: NewBookingInput): Promise<Booking> => {
+    if (DEMO_MODE) {
+      const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+      const ref = `DG-2026-${randomSuffix}`;
+      const newBooking: Booking = {
+        id: ref,
+        bookingRef: ref,
+        restaurantId: input.restaurantId,
+        restaurantName: input.restaurantName,
+        restaurantImage: input.restaurantImage,
+        cuisine: input.cuisine,
+        address: input.address,
+        date: input.date,
+        time: input.time,
+        guests: Math.max(1, input.guests),
+        notes: input.notes,
+        items: input.items,
+        totalAmount: input.totalAmount,
+        status: 'confirmed',
+        createdAt: new Date().toISOString(),
+        isSimulated: true,
+      };
 
-    setBookings((prev) => [newBooking, ...prev]);
-    // Clear cart for this restaurant after booking is confirmed
+      setBookings((prev) => [newBooking, ...prev]);
+      clearCart(input.restaurantId);
+      return newBooking;
+    }
+
+    const res = await apiClient.post<BackendBookingOut>('/api/v1/bookings', {
+      restaurant_id: input.restaurantId,
+      booking_date: input.date,
+      booking_time: input.time,
+      guests: Math.max(1, input.guests),
+      notes: input.notes?.trim() || null,
+      items: input.items.map((ci) => ({
+        menu_item_id: ci.menuItem.id,
+        quantity: ci.quantity,
+      })),
+    });
+
+    const created = mapBackendBooking(
+      unwrapApiResponse(res, 'Could not create reservation.')
+    );
+    setBookings((prev) => [created, ...prev.filter((b) => b.id !== created.id)]);
     clearCart(input.restaurantId);
-    return newBooking;
+    return created;
   };
 
-  const cancelBooking = (id: string): boolean => {
-    let updated = false;
-    setBookings((prev) =>
-      prev.map((b) => {
-        if (b.id === id && b.status !== 'cancelled') {
-          updated = true;
-          return { ...b, status: 'cancelled' as const };
-        }
-        return b;
-      })
+  const cancelBooking = async (id: string): Promise<boolean> => {
+    if (DEMO_MODE) {
+      let updated = false;
+      setBookings((prev) =>
+        prev.map((b) => {
+          if (b.id === id && b.status !== 'cancelled') {
+            updated = true;
+            return { ...b, status: 'cancelled' as const };
+          }
+          return b;
+        })
+      );
+      return updated;
+    }
+
+    const res = await apiClient.patch<BackendBookingOut>(
+      `/api/v1/bookings/${id}/cancel`
     );
-    return updated;
+    const updatedBooking = mapBackendBooking(
+      unwrapApiResponse(res, 'Could not cancel reservation.')
+    );
+    setBookings((prev) =>
+      prev.map((b) => (b.id === updatedBooking.id ? updatedBooking : b))
+    );
+    return true;
   };
 
   const getBookingById = (id: string): Booking | undefined => {
-    return bookings.find((b) => b.id === id);
+    return bookings.find((b) => b.id === id || b.bookingRef === id);
   };
 
-  // Owner state updates
+  // Owner demo state updates
   const toggleItemAvailability = (restaurantId: string, itemId: string) => {
     setMenuCatalog((prev) => {
       const items = prev[restaurantId] || [];
@@ -211,9 +383,14 @@ export function BookingProvider({ children }: { children: ReactNode }) {
         getCart,
         getCartSummary,
         bookings,
+        bookingsLoading,
+        bookingsError,
+        refreshBookings,
         createBooking,
         cancelBooking,
         getBookingById,
+        discoveredRestaurants,
+        setDiscoveredRestaurants,
         routeSearch,
         setRouteSearch,
         menuCatalog,

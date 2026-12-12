@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LoginScreen } from '../../screens/LoginScreen';
 import { DemoBanner } from '../../components/DemoBanner';
 import { RolePill } from '../../components/ui/RolePill';
-import { useAuth, UserRole } from '../../store/auth';
+import { AppUser, useAuth, UserRole } from '../../store/auth';
 import { DEMO_MODE } from '../../config';
 import { colors, radius, spacing, typography } from '../../theme/tokens';
 import { AuthUser } from '../../services/authService';
@@ -13,10 +13,9 @@ import { AuthUser } from '../../services/authService';
 export default function LoginRoute() {
   const { selectedRole, setSelectedRole, signIn } = useAuth();
 
-  const handleSignedIn = async (user: AuthUser) => {
-    // Sync state with AuthProvider and redirect according to selected role
-    await signIn(user.email, '');
-    if (selectedRole === 'owner') {
+  const handleSignedIn = (user: AuthUser) => {
+    const role = 'role' in user ? (user as AppUser).role : selectedRole;
+    if (role === 'owner') {
       router.replace('/owner/dashboard');
     } else {
       router.replace('/home');
@@ -58,6 +57,7 @@ export default function LoginRoute() {
       {/* Preserved Login Screen */}
       <View style={styles.screenWrapper}>
         <LoginScreen
+          onAuthenticate={signIn}
           onSignedIn={handleSignedIn}
           onRegister={handleRegister}
           onForgotPassword={handleForgotPassword}

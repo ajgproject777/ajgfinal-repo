@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -13,7 +13,8 @@ import {
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getRestaurantById } from '../../services/restaurantService';
+import { fetchRestaurantById } from '../../services/restaurantService';
+import { RestaurantData } from '../../data/mockData';
 import { useBooking } from '../../store/bookingContext';
 import { colors, radius, spacing, typography } from '../../theme/tokens';
 import { DemoBanner } from '../../components/DemoBanner';
@@ -22,7 +23,7 @@ import { DEMO_MODE } from '../../config';
 const DATE_OPTIONS = [
   { id: 'today', label: 'Today', subtitle: 'On Journey' },
   { id: 'tomorrow', label: 'Tomorrow', subtitle: 'Next Leg' },
-  { id: 'weekend', label: 'In 2 Days', subtitle: 'Planned Pitstop' },
+  { id: 'weekend', label: 'In 2 Days', subtitle: 'Planned Stop' },
 ];
 
 const TIME_SLOTS = [
@@ -38,19 +39,64 @@ const TIME_SLOTS = [
 export default function ReservationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const restaurantId = id || 'sample-1';
-  const restaurant = getRestaurantById(restaurantId);
+  const [restaurant, setRestaurant] = useState<RestaurantData | undefined>(undefined);
+  const [loadingRestaurant, setLoadingRestaurant] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   const { getCart, getCartSummary, createBooking, routeSearch } = useBooking();
 
   const [selectedDate, setSelectedDate] = useState('Today');
-  const [selectedTime, setSelectedTime] = useState(restaurant?.nextSlot || '7:30 PM');
+  const [selectedTime, setSelectedTime] = useState('7:30 PM');
   const [guests, setGuests] = useState(2);
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
+  useEffect(() => {
+    let active = true;
+    setLoadingRestaurant(true);
+    setLoadError('');
+    fetchRestaurantById(restaurantId)
+      .then((data) => {
+        if (!active) return;
+        setRestaurant(data);
+        if (data?.nextSlot) {
+          setSelectedTime(data.nextSlot);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(err instanceof Error ? err.message : 'Could not load restaurant.');
+      })
+      .finally(() => {
+        if (active) setLoadingRestaurant(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [restaurantId]);
+
   const cartItems = getCart(restaurantId);
   const cartSummary = getCartSummary(restaurantId);
+
+  if (loadingRestaurant) {
+    return (
+      <SafeAreaView style={styles.centerContainer}>
+        <ActivityIndicator size="large" color={colors.brandPrimary} />
+      </SafeAreaView>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <SafeAreaView style={styles.centerContainer}>
+        <Text style={styles.errorText}>{loadError}</Text>
+        <Pressable style={styles.backBtn} onPress={() => router.back()}>
+          <Text style={styles.backBtnText}>Go Back</Text>
+        </Pressable>
+      </SafeAreaView>
+    );
+  }
 
   if (!restaurant) {
     return (
@@ -81,8 +127,7 @@ export default function ReservationScreen() {
     setIsSubmitting(true);
 
     try {
-      // Simulate rapid local booking creation
-      const newBooking = createBooking({
+      const newBooking = await createBooking({
         restaurantId: restaurant.id,
         restaurantName: restaurant.name,
         restaurantImage: restaurant.imageUri,
@@ -124,13 +169,15 @@ export default function ReservationScreen() {
         </Pressable>
 
         <View style={styles.headerTitles}>
-          <Text style={styles.headerTitle}>Reserve Pitstop Table</Text>
+          <Text style={styles.headerTitle}>Reserve Table</Text>
           <Text style={styles.headerSubtitle}>{restaurant.name}</Text>
         </View>
 
-        <View style={styles.sampleBadge}>
-          <Text style={styles.sampleBadgeText}>DEMO</Text>
-        </View>
+        {DEMO_MODE && (
+          <View style={styles.sampleBadge}>
+            <Text style={styles.sampleBadgeText}>DEMO</Text>
+          </View>
+        )}
       </View>
 
       <ScrollView
@@ -149,17 +196,17 @@ export default function ReservationScreen() {
             <View style={styles.detourPill}>
               <Ionicons name="git-branch" size={12} color="#FCD34D" />
               <Text style={styles.detourPillText}>
-                {restaurant.offRouteKm} km off highway ({restaurant.detourMinutes} min detour)
+                {restaurant.offRouteKm} km off route ({restaurant.detourMinutes} min detour)
               </Text>
             </View>
           </View>
         </View>
 
-        {/* Highway Corridor Arrival Hint */}
+        {/* Route Arrival Hint */}
         <View style={styles.corridorEtaCard}>
           <Ionicons name="speedometer-outline" size={18} color={colors.brandSecondary} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.corridorEtaTitle}>Route Corridor Synchronisation</Text>
+            <Text style={styles.corridorEtaTitle}>Route ETA Synchronisation</Text>
             <Text style={styles.corridorEtaSubtitle}>
               Travelling from {routeSearch.from} to {routeSearch.destination}. Your arrival slot holds the table for 20 minutes past ETA.
             </Text>
@@ -355,12 +402,14 @@ export default function ReservationScreen() {
         )}
 
         {/* Simulated Demo Disclaimer */}
-        <View style={styles.demoNoticeBox}>
-          <Ionicons name="shield-checkmark-outline" size={18} color={colors.warningText} />
-          <Text style={styles.demoNoticeText}>
-            Simulated major project booking: No payment charged. A mock confirmation code will be generated locally and added to your Bookings tab.
-          </Text>
-        </View>
+        {DEMO_MODE && (
+          <View style={styles.demoNoticeBox}>
+            <Ionicons name="shield-checkmark-outline" size={18} color={colors.warningText} />
+            <Text style={styles.demoNoticeText}>
+              Simulated major project booking: No payment charged. A mock confirmation code will be generated locally and added to your Bookings tab.
+            </Text>
+          </View>
+        )}
       </ScrollView>
 
       {/* Sticky Bottom Confirmation Bar */}

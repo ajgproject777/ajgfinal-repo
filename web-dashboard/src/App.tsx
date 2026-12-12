@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { NavPage, OwnerUser } from './types';
 import { DashboardProvider, useDashboard } from './store/DashboardContext';
 import { DEMO_OWNER } from './data/demoData';
@@ -17,7 +17,25 @@ const DashboardContent: React.FC<{ user: OwnerUser; onSignOut: () => void }> = (
   onSignOut,
 }) => {
   const [currentPage, setCurrentPage] = useState<NavPage>('overview');
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 768 : false
+  );
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { state } = useDashboard();
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 768px)');
+    const update = () => {
+      setIsMobile(mq.matches);
+      if (!mq.matches) {
+        setMobileNavOpen(false);
+      }
+    };
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
 
   return (
     <div
@@ -28,13 +46,16 @@ const DashboardContent: React.FC<{ user: OwnerUser; onSignOut: () => void }> = (
         fontFamily: 'var(--font-family)',
       }}
     >
-      {/* Persistent Sidebar */}
+      {/* Persistent Sidebar (or slide-over drawer on <=768px) */}
       <Sidebar
         current={currentPage}
         onNavigate={setCurrentPage}
         onSignOut={onSignOut}
         restaurantName={state.profile.name}
         isOpen={state.profile.isOpen}
+        isMobile={isMobile}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
       />
 
       {/* Main Content Area */}
@@ -48,12 +69,19 @@ const DashboardContent: React.FC<{ user: OwnerUser; onSignOut: () => void }> = (
           overflowY: 'auto',
         }}
       >
-        <Topbar currentPage={currentPage} user={user} onSignOut={onSignOut} />
+        <Topbar
+          currentPage={currentPage}
+          user={user}
+          onNavigate={setCurrentPage}
+          onSignOut={onSignOut}
+          isMobile={isMobile}
+          onOpenMobileMenu={() => setMobileNavOpen(true)}
+        />
 
         <main
           style={{
             flex: 1,
-            padding: '1.75rem 2rem 3rem',
+            padding: isMobile ? '1rem 1rem 2rem' : '1.75rem 2rem 3rem',
             maxWidth: 1350,
             width: '100%',
             margin: '0 auto',

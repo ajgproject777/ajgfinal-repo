@@ -214,16 +214,16 @@ export const ProfilePage: React.FC = () => {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.95rem', fontWeight: 700 }}>
             <MapPin size={17} color="var(--brand-orange)" />
-            <span>Highway Location & Contact</span>
+            <span>Location & Contact</span>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
             <div style={{ backgroundColor: 'var(--bg-card)', padding: '0.85rem 1rem', borderRadius: 8 }}>
               <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                Highway Corridor & Milestone
+                Travel Route & Milestone
               </div>
               <div style={{ fontSize: '0.9rem', fontWeight: 700, marginTop: '0.2rem', color: 'var(--brand-gold)' }}>
-                {profile.highwayCorridor} (KM {profile.highwayKmMark})
+                {profile.routeCorridor} (KM {profile.routeKmMark})
               </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
                 Direct ramp access with dedicated traveller parking
@@ -270,7 +270,7 @@ export const ProfilePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Cuisines & Highway Facilities */}
+        {/* Cuisines & Travel Facilities */}
         <div
           style={{
             backgroundColor: 'var(--bg-secondary)',

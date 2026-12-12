@@ -7,7 +7,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
 from app.core.logging import setup_logging
-from app.routers import auth, users
+from app.routers import auth, users, restaurants, bookings, owner
 from app.schemas.auth import HealthResponse
 
 # Initialize centralized logging
@@ -28,6 +28,7 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.detail, "status_code": exc.status_code},
+        headers=exc.headers,
     )
 
 @app.exception_handler(RequestValidationError)
@@ -85,6 +86,9 @@ async def api_v1_health_check():
 # Mount Routers under /api/v1
 api_v1_router.include_router(auth.router)
 api_v1_router.include_router(users.router)
+api_v1_router.include_router(restaurants.router)
+api_v1_router.include_router(bookings.router)
+api_v1_router.include_router(owner.router)
 
 # Mount the /api/v1 router
 app.include_router(api_v1_router)

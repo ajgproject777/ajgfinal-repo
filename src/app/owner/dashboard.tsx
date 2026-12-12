@@ -44,8 +44,12 @@ export default function RestaurantOwnerDashboardScreen() {
     router.replace('/login');
   };
 
-  // Simulated kitchen queue from current bookings
-  const activeOrders = bookings.filter((b) => b.status === 'confirmed');
+  // Simulated kitchen queue from current bookings for this restaurant
+  const activeOrders = bookings.filter(
+    (b) =>
+      (b.status === 'confirmed' || b.status === 'pending') &&
+      b.restaurantId === myRestaurant.id
+  );
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
@@ -59,7 +63,7 @@ export default function RestaurantOwnerDashboardScreen() {
             <Text style={styles.partnerBadgeText}>PARTNER DASHBOARD</Text>
           </View>
           <Text style={styles.restaurantTitle}>{myRestaurant.name}</Text>
-          <Text style={styles.restaurantSub}>{myRestaurant.highwayCorridor}</Text>
+          <Text style={styles.restaurantSub}>{myRestaurant.routeCorridor}</Text>
         </View>
 
         <Pressable
@@ -90,7 +94,7 @@ export default function RestaurantOwnerDashboardScreen() {
             </View>
             <Text style={styles.statusBannerSubtitle}>
               {isAcceptingOrders
-                ? 'Travellers on NH 66 can view open slots and pre-order food.'
+                ? 'Travellers along your route can view open slots and pre-order food.'
                 : 'Your restaurant is marked fully booked on traveller discovery.'}
             </Text>
           </View>
@@ -161,7 +165,7 @@ export default function RestaurantOwnerDashboardScreen() {
           </View>
         </View>
 
-        {/* Live Highway Kitchen Queue */}
+        {/* Live Kitchen Queue */}
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -172,19 +176,19 @@ export default function RestaurantOwnerDashboardScreen() {
           </View>
 
           <Text style={styles.sectionDescription}>
-            Synchronised with highway traveller ETAs along the corridor.
+            Synchronised with traveller ETAs along the route.
           </Text>
 
           {activeOrders.length === 0 ? (
             <View style={styles.emptyOrders}>
-              <Text style={styles.emptyOrdersText}>No pending highway arrivals currently.</Text>
+              <Text style={styles.emptyOrdersText}>No pending arrivals currently.</Text>
             </View>
           ) : (
             activeOrders.map((order) => (
               <View key={order.id} style={styles.orderCard}>
                 <View style={styles.orderTopRow}>
                   <View>
-                    <Text style={styles.orderRef}>{order.id}</Text>
+                    <Text style={styles.orderRef}>{order.bookingRef || order.id}</Text>
                     <Text style={styles.orderMeta}>
                       {order.guests} Guests · Arrival: {order.time} ({order.date})
                     </Text>
@@ -235,7 +239,7 @@ export default function RestaurantOwnerDashboardScreen() {
             <Text style={styles.queueCount}>{myMenu.length} Items</Text>
           </View>
           <Text style={styles.sectionDescription}>
-            Instantly mark high-demand highway dishes as In Stock or Sold Out.
+            Instantly mark popular dishes as In Stock or Sold Out.
           </Text>
 
           <View style={styles.menuItemsList}>

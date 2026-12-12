@@ -21,6 +21,8 @@ export interface RestaurantData {
   priceRange: '₹' | '₹₹' | '₹₹₹';
   address: string;
   city: string;
+  latitude?: number;
+  longitude?: number;
   phone: string;
   openingHours: string;
   offRouteKm: number;
@@ -30,8 +32,9 @@ export interface RestaurantData {
   description: string;
   popularDishes: string[];
   amenities: string[];
-  highwayCorridor: string;
-  highwayKmMark: number;
+  routeCorridor: string;
+  routeKmMark: number;
+  isOpen?: boolean;
   isSample: boolean;
 }
 
@@ -40,10 +43,11 @@ export interface CartItem {
   quantity: number;
 }
 
-export type BookingStatus = 'confirmed' | 'completed' | 'cancelled';
+export type BookingStatus = 'pending' | 'confirmed' | 'rejected' | 'completed' | 'cancelled';
 
 export interface Booking {
-  id: string; // e.g. DG-2026-8942
+  id: string; // UUID in live mode, or DG-2026-XXXX in demo mode
+  bookingRef?: string; // Human-readable ref e.g. DG-2026-8942
   restaurantId: string;
   restaurantName: string;
   restaurantImage: string;
@@ -53,6 +57,8 @@ export interface Booking {
   time: string;
   guests: number;
   notes?: string;
+  rejectionReason?: string | null;
+  orderStatus?: string | null;
   items: CartItem[];
   totalAmount: number;
   status: BookingStatus;
@@ -64,12 +70,12 @@ export const MOCK_RESTAURANTS: RestaurantData[] = [
   {
     id: 'sample-1',
     name: 'Malabar Spice Kitchen',
-    tagline: 'Authentic Kerala Delicacies & Highway Comfort',
+    tagline: 'Authentic Kerala Delicacies & Route Comfort',
     cuisine: 'Kerala & Coastal',
     rating: 4.7,
     reviewsCount: 342,
     priceRange: '₹₹',
-    address: 'NH 66 Bypass, Near Edappally Toll, Kochi',
+    address: 'Edappally Bypass Junction, Kochi',
     city: 'Kochi',
     phone: '+91 98470 12345',
     openingHours: '11:00 AM – 11:30 PM',
@@ -77,22 +83,22 @@ export const MOCK_RESTAURANTS: RestaurantData[] = [
     detourMinutes: 3,
     nextSlot: '7:00 PM',
     imageUri: 'https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=800&h=450&fit=crop&auto=format',
-    description: 'Renowned for slow-cooked Thalassery Dum Biryani and fresh coastal fish curries. Features a spacious family dining hall, pristine highway restrooms, and express table reservations for road travellers.',
+    description: 'Renowned for slow-cooked Thalassery Dum Biryani and fresh coastal fish curries. Features a spacious family dining hall, clean restrooms, and express table reservations for travellers.',
     popularDishes: ['Thalassery Mutton Biryani', 'Karimeen Pollichathu', 'Appam with Stew', 'Kulukki Sarbath'],
-    amenities: ['Clean Highway Restrooms', 'Ample Car Parking', 'EV Fast Charger', 'AC Family Dining', 'Express Takeaway'],
-    highwayCorridor: 'NH 66 (Kochi — Kozhikode)',
-    highwayKmMark: 18,
+    amenities: ['Clean Restrooms', 'Ample Car Parking', 'EV Fast Charger', 'AC Family Dining', 'Express Takeaway'],
+    routeCorridor: 'Kochi — Kozhikode Route',
+    routeKmMark: 18,
     isSample: true,
   },
   {
     id: 'sample-2',
     name: 'Backwater Bites',
-    tagline: 'Fresh Catch Along the Coastal Corridor',
+    tagline: 'Fresh Catch Along the Coastal Route',
     cuisine: 'Seafood Speciality',
     rating: 4.5,
     reviewsCount: 218,
     priceRange: '₹₹₹',
-    address: 'Beach Road Highway Link, Kodungallur',
+    address: 'Beach Road Link, Kodungallur',
     city: 'Kodungallur',
     phone: '+91 94471 54321',
     openingHours: '12:00 PM – 10:45 PM',
@@ -100,22 +106,22 @@ export const MOCK_RESTAURANTS: RestaurantData[] = [
     detourMinutes: 2,
     nextSlot: '8:30 PM',
     imageUri: 'https://images.unsplash.com/photo-1466978913421-dad2ebd01d17?w=800&h=450&fit=crop&auto=format',
-    description: 'Scenic highway pitstop famous for clay-pot fish curry meals, prawn ghee roast, and refreshing tender coconut coolers. Quick service guaranteed for long-distance drivers.',
+    description: 'Scenic dining stop famous for clay-pot fish curry meals, prawn ghee roast, and refreshing tender coconut coolers. Quick service guaranteed for long-distance travellers.',
     popularDishes: ['Prawn Ghee Roast', 'Nadan Fish Curry Meals', 'Squid Pepper Fry', 'Tender Coconut Shake'],
     amenities: ['Scenic Water View', 'Valet Parking', 'Dedicated Drivers Lounge', 'Card & UPI Payments'],
-    highwayCorridor: 'NH 66 (Kochi — Kozhikode)',
-    highwayKmMark: 52,
+    routeCorridor: 'Kochi — Kozhikode Route',
+    routeKmMark: 52,
     isSample: true,
   },
   {
     id: 'sample-3',
-    name: 'Highway Dhaba 66',
-    tagline: 'Clay Oven Tandoori & Punjabi Highway Feasts',
+    name: 'Tandoor Junction',
+    tagline: 'Clay Oven Tandoori & Punjabi Route Feasts',
     cuisine: 'North Indian & Mughlai',
     rating: 4.6,
     reviewsCount: 489,
     priceRange: '₹₹',
-    address: 'Kuttippuram Bypass Junction, NH 66',
+    address: 'Kuttippuram Bypass Junction, Malappuram',
     city: 'Kuttippuram',
     phone: '+91 98950 98765',
     openingHours: '24 Hours Open',
@@ -123,22 +129,22 @@ export const MOCK_RESTAURANTS: RestaurantData[] = [
     detourMinutes: 4,
     nextSlot: '6:30 PM',
     imageUri: 'https://images.unsplash.com/photo-1424847651672-bf20a4b0982b?w=800&h=450&fit=crop&auto=format',
-    description: 'The ultimate 24/7 highway sanctuary. Serving sizzling garlic naans straight from the tandoor, creamy dal makhani, and refreshing clay-pot matka lassi.',
+    description: 'The ultimate 24/7 travel dining sanctuary. Serving sizzling garlic naans straight from the tandoor, creamy dal makhani, and refreshing clay-pot matka lassi.',
     popularDishes: ['Butter Chicken Masala', 'Amritsari Kulcha', 'Dal Makhani', 'Kesari Matka Lassi'],
-    amenities: ['24/7 Service', 'Truck & SUV Parking', 'Outdoor Charpai Seating', 'High-Speed Wi-Fi'],
-    highwayCorridor: 'NH 66 (Kochi — Kozhikode)',
-    highwayKmMark: 98,
+    amenities: ['24/7 Service', 'Ample SUV Parking', 'Outdoor Courtyard Seating', 'High-Speed Wi-Fi'],
+    routeCorridor: 'Kochi — Kozhikode Route',
+    routeKmMark: 98,
     isSample: true,
   },
   {
     id: 'sample-4',
     name: 'Nilgiri Tea Nest & Cafe',
-    tagline: 'Artisanal Brews & South Indian Highway Tiffin',
+    tagline: 'Artisanal Brews & South Indian Tiffin',
     cuisine: 'South Indian & Cafe',
     rating: 4.8,
     reviewsCount: 195,
     priceRange: '₹',
-    address: 'Valanchery Hill Highway Turn, Malappuram',
+    address: 'Valanchery Hill Road, Malappuram',
     city: 'Valanchery',
     phone: '+91 97455 33221',
     openingHours: '6:30 AM – 10:00 PM',
@@ -146,11 +152,11 @@ export const MOCK_RESTAURANTS: RestaurantData[] = [
     detourMinutes: 2,
     nextSlot: '7:15 PM',
     imageUri: 'https://images.unsplash.com/photo-1554118811-1e0d58224f24?w=800&h=450&fit=crop&auto=format',
-    description: 'Crisp ghee podi dosas, piping hot steamed idlis, and freshly ground Chikmagalur filter coffee. Ideal for an energising morning or evening driving break.',
+    description: 'Crisp ghee podi dosas, piping hot steamed idlis, and freshly ground Chikmagalur filter coffee. Ideal for an energising morning or evening travel break.',
     popularDishes: ['Ghee Roast Dosa', 'Medu Vada Platter', 'Degree Filter Coffee', 'Elaneer Payasam'],
-    amenities: ['Clean Restrooms', 'Baby Care Facility', 'Fast Highway Takeaway', 'Garden Seating'],
-    highwayCorridor: 'NH 66 (Kochi — Kozhikode)',
-    highwayKmMark: 135,
+    amenities: ['Clean Restrooms', 'Baby Care Facility', 'Fast Route Takeaway', 'Garden Seating'],
+    routeCorridor: 'Kochi — Kozhikode Route',
+    routeKmMark: 135,
     isSample: true,
   },
   {
@@ -161,7 +167,7 @@ export const MOCK_RESTAURANTS: RestaurantData[] = [
     rating: 4.6,
     reviewsCount: 310,
     priceRange: '₹₹',
-    address: 'Ramanattukara Highway Junction, Calicut',
+    address: 'Ramanattukara Bypass Junction, Calicut',
     city: 'Kozhikode',
     phone: '+91 98460 77889',
     openingHours: '11:30 AM – 11:00 PM',
@@ -171,9 +177,9 @@ export const MOCK_RESTAURANTS: RestaurantData[] = [
     imageUri: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=800&h=450&fit=crop&auto=format',
     description: 'Famous for crispy neer dosas with chicken sukka and crab ghee roast. Located right off the Kozhikode bypass with dedicated travel parking.',
     popularDishes: ['Chicken Sukka with Neer Dosa', 'Kori Rotti', 'Anjal Tawa Fry', 'Sulaimani Tea'],
-    amenities: ['Private Dining Cabins', 'Fast Highway Exit', 'Generous Parking Space'],
-    highwayCorridor: 'NH 66 (Kochi — Kozhikode)',
-    highwayKmMark: 168,
+    amenities: ['Private Dining Cabins', 'Quick Route Exit', 'Generous Parking Space'],
+    routeCorridor: 'Kochi — Kozhikode Route',
+    routeKmMark: 168,
     isSample: true,
   },
 ];
@@ -383,7 +389,7 @@ export const MOCK_MENU_ITEMS: Record<string, MenuItem[]> = {
     {
       id: 'm3-2',
       restaurantId: 'sample-3',
-      name: 'Highway Butter Chicken',
+      name: 'Signature Butter Chicken',
       description: 'Tandoori chicken simmered in rich, velvety tomato butter gravy with dried fenugreek.',
       price: 340,
       category: 'Main Course',
@@ -502,11 +508,11 @@ export const INITIAL_SAMPLE_BOOKINGS: Booking[] = [
     restaurantName: 'Malabar Spice Kitchen',
     restaurantImage: 'https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=800&h=450&fit=crop&auto=format',
     cuisine: 'Kerala & Coastal',
-    address: 'NH 66 Bypass, Near Edappally Toll, Kochi',
+    address: 'Edappally Bypass Junction, Kochi',
     date: 'Today',
     time: '7:30 PM',
     guests: 3,
-    notes: 'Window table please, travelling with family on NH 66.',
+    notes: 'Window table please, travelling with family.',
     items: [
       {
         menuItem: {
@@ -547,10 +553,10 @@ export const INITIAL_SAMPLE_BOOKINGS: Booking[] = [
   {
     id: 'DG-2026-6115',
     restaurantId: 'sample-3',
-    restaurantName: 'Highway Dhaba 66',
+    restaurantName: 'Tandoor Junction',
     restaurantImage: 'https://images.unsplash.com/photo-1424847651672-bf20a4b0982b?w=800&h=450&fit=crop&auto=format',
     cuisine: 'North Indian & Mughlai',
-    address: 'Kuttippuram Bypass Junction, NH 66',
+    address: 'Kuttippuram Bypass Junction, Malappuram',
     date: '3 Days Ago',
     time: '2:15 PM',
     guests: 2,
@@ -560,7 +566,7 @@ export const INITIAL_SAMPLE_BOOKINGS: Booking[] = [
         menuItem: {
           id: 'm3-2',
           restaurantId: 'sample-3',
-          name: 'Highway Butter Chicken',
+          name: 'Signature Butter Chicken',
           description: 'Tandoori chicken in tomato butter gravy.',
           price: 340,
           category: 'Main Course',
@@ -594,10 +600,10 @@ export const INITIAL_SAMPLE_BOOKINGS: Booking[] = [
   },
 ];
 
-export const MOCK_HIGHWAY_ROUTE = {
+export const MOCK_TRAVEL_ROUTE = {
   from: 'Kochi (Edappally)',
   destination: 'Kozhikode (Calicut)',
-  highway: 'NH 66 Corridor',
+  routeName: 'Kochi — Kozhikode Route',
   totalDistanceKm: 178,
   estimatedDuration: '4 hr 15 min',
   stops: [
@@ -619,7 +625,7 @@ export const MOCK_HIGHWAY_ROUTE = {
       km: 98,
       location: 'Kuttippuram Bypass',
       restaurantId: 'sample-3',
-      restaurantName: 'Highway Dhaba 66',
+      restaurantName: 'Tandoor Junction',
       detour: '0.8 km (4 min)',
     },
     {

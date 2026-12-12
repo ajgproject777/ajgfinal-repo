@@ -9,10 +9,9 @@ import { colors } from '../../theme/tokens';
 import { AuthUser } from '../../services/authService';
 
 export default function RegisterRoute() {
-  const { signIn } = useAuth();
+  const { register } = useAuth();
 
-  const handleRegistered = async (user: AuthUser) => {
-    await signIn(user.email, '');
+  const handleRegistered = (_user: AuthUser) => {
     router.replace('/home');
   };
 
@@ -24,7 +23,7 @@ export default function RegisterRoute() {
     <View style={styles.container}>
       {DEMO_MODE && <DemoBanner />}
       <View style={styles.screenWrapper}>
-        <RegisterScreen onRegistered={handleRegistered} onBack={handleBack} />
+        <RegisterScreen onRegister={register} onRegistered={handleRegistered} onBack={handleBack} />
       </View>
     </View>
   );

@@ -4,7 +4,7 @@ import { useDashboard } from '../store/DashboardContext';
 import { OrderBadge } from '../components/Badges';
 import { Modal } from '../components/Modal';
 import { formatINR, formatDateTime } from '../utils/formatters';
-import type { FoodOrder, OrderStatus } from '../types';
+import type { OrderStatus } from '../types';
 
 const STATUS_OPTIONS: Array<OrderStatus | 'all'> = [
   'all',
@@ -25,9 +25,13 @@ export const OrdersPage: React.FC = () => {
   const { state, advanceOrderStatus, cancelOrder } = useDashboard();
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState<OrderStatus | 'all'>('all');
-  const [selectedOrder, setSelectedOrder] = useState<FoodOrder | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [cancelConfirmId, setCancelConfirmId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  const selectedOrder = selectedOrderId
+    ? state.orders.find((o) => o.id === selectedOrderId) ?? null
+    : null;
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -46,24 +50,18 @@ export const OrdersPage: React.FC = () => {
   });
 
   const handleAdvance = (id: string) => {
-    advanceOrderStatus(id);
     const order = state.orders.find((o) => o.id === id);
+    advanceOrderStatus(id);
     if (order) {
       const nextInfo = NEXT_STATUS_MAP[order.status];
       showToast(nextInfo ? `Order ${id} advanced to ${nextInfo.next}.` : `Order status updated.`);
     }
-    // Update selected modal if open
-    setSelectedOrder((prev) => {
-      if (!prev || prev.id !== id) return prev;
-      const orderAfter = state.orders.find((o) => o.id === id);
-      return orderAfter || null;
-    });
   };
 
   const handleCancel = (id: string) => {
     cancelOrder(id);
     setCancelConfirmId(null);
-    setSelectedOrder(null);
+    setSelectedOrderId(null);
     showToast(`Order ${id} cancelled.`);
   };
 
@@ -106,7 +104,7 @@ export const OrdersPage: React.FC = () => {
       >
         <Clock size={15} color="#7BD0FF" style={{ flexShrink: 0 }} />
         <span>
-          <strong style={{ color: '#7BD0FF' }}>Highway Pre-Orders</strong>: These food orders are placed ahead of customer arrival on NH 66 to minimise dwell time. Orders can be linked to a table reservation or processed as roadside takeaway.
+          <strong style={{ color: '#7BD0FF' }}>Route Pre-Orders</strong>: These food orders are placed ahead of customer arrival to minimise dwell time. Orders can be linked to a table reservation or processed as quick takeaway.
         </span>
       </div>
 
@@ -265,7 +263,7 @@ export const OrdersPage: React.FC = () => {
                         <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
                           <button
                             title="View Order Details"
-                            onClick={() => setSelectedOrder(o)}
+                            onClick={() => setSelectedOrderId(o.id)}
                             style={{
                               display: 'flex',
                               alignItems: 'center',
@@ -337,7 +335,7 @@ export const OrdersPage: React.FC = () => {
 
       {/* Order Detail Modal */}
       {selectedOrder && (
-        <Modal title={`Food Order ${selectedOrder.id}`} onClose={() => setSelectedOrder(null)} width={560}>
+        <Modal title={`Food Order ${selectedOrder.id}`} onClose={() => setSelectedOrderId(null)} width={560}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>

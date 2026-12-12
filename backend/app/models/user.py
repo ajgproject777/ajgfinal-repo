@@ -1,7 +1,11 @@
-from typing import Optional, List
+from typing import Optional, List, TYPE_CHECKING
 from sqlalchemy import String, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.base import Base, UUIDPrimaryKeyMixin, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.models.restaurant import Restaurant
+    from app.models.booking import Booking
 
 class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "users"
@@ -19,6 +23,14 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         back_populates="user",
         cascade="all, delete-orphan",
         lazy="selectin"
+    )
+    restaurants: Mapped[List["Restaurant"]] = relationship(
+        "Restaurant",
+        back_populates="owner",
+    )
+    bookings: Mapped[List["Booking"]] = relationship(
+        "Booking",
+        back_populates="user",
     )
 
     def __repr__(self) -> str:

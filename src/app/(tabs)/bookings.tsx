@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   StyleSheet,
@@ -7,6 +8,7 @@ import {
   Pressable,
   Image,
   Alert,
+  RefreshControl,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -20,25 +22,43 @@ import { DEMO_MODE } from '../../config';
 type FilterTab = 'upcoming' | 'history';
 
 export default function BookingsTabRoute() {
-  const { bookings, cancelBooking } = useBooking();
+  const {
+    bookings,
+    bookingsLoading,
+    bookingsError,
+    refreshBookings,
+    cancelBooking,
+  } = useBooking();
   const [activeTab, setActiveTab] = useState<FilterTab>('upcoming');
 
-  const upcomingBookings = bookings.filter((b) => b.status === 'confirmed');
-  const pastBookings = bookings.filter((b) => b.status === 'completed' || b.status === 'cancelled');
+  const upcomingBookings = bookings.filter(
+    (b) => b.status === 'pending' || b.status === 'confirmed'
+  );
+  const pastBookings = bookings.filter(
+    (b) => b.status === 'completed' || b.status === 'cancelled' || b.status === 'rejected'
+  );
 
   const displayList = activeTab === 'upcoming' ? upcomingBookings : pastBookings;
 
   const handleCancel = (booking: Booking) => {
+    const refLabel = booking.bookingRef || booking.id;
     Alert.alert(
       'Cancel Reservation?',
-      `Are you sure you want to cancel your table reservation at ${booking.restaurantName} (${booking.id})?`,
+      `Are you sure you want to cancel your table reservation at ${booking.restaurantName} (${refLabel})?`,
       [
         { text: 'Keep Reservation', style: 'cancel' },
         {
           text: 'Yes, Cancel',
           style: 'destructive',
-          onPress: () => {
-            cancelBooking(booking.id);
+          onPress: async () => {
+            try {
+              await cancelBooking(booking.id);
+            } catch (err) {
+              Alert.alert(
+                'Cancellation Failed',
+                err instanceof Error ? err.message : 'Could not cancel booking.'
+              );
+            }
           },
         },
       ]
@@ -47,6 +67,13 @@ export default function BookingsTabRoute() {
 
   const getStatusBadge = (status: Booking['status']) => {
     switch (status) {
+      case 'pending':
+        return (
+          <View style={[styles.statusBadge, styles.statusBadgePending]}>
+            <View style={styles.statusDotAmber} />
+            <Text style={styles.statusTextPending}>Pending</Text>
+          </View>
+        );
       case 'confirmed':
         return (
           <View style={[styles.statusBadge, styles.statusBadgeConfirmed]}>
@@ -59,6 +86,13 @@ export default function BookingsTabRoute() {
           <View style={[styles.statusBadge, styles.statusBadgeCompleted]}>
             <Ionicons name="checkmark-done" size={12} color={colors.mutedForeground} />
             <Text style={styles.statusTextCompleted}>Completed</Text>
+          </View>
+        );
+      case 'rejected':
+        return (
+          <View style={[styles.statusBadge, styles.statusBadgeCancelled]}>
+            <Ionicons name="ban-outline" size={12} color={colors.error} />
+            <Text style={styles.statusTextCancelled}>Rejected</Text>
           </View>
         );
       case 'cancelled':
@@ -79,7 +113,7 @@ export default function BookingsTabRoute() {
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>My Reservations</Text>
-          <Text style={styles.subtitle}>Highway Pitstop Bookings & Pre-Orders</Text>
+          <Text style={styles.subtitle}>Route Bookings & Pre-Orders</Text>
         </View>
 
         <View style={styles.liveBadge}>
@@ -134,8 +168,28 @@ export default function BookingsTabRoute() {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          !DEMO_MODE ? (
+            <RefreshControl
+              refreshing={bookingsLoading}
+              onRefresh={refreshBookings}
+              tintColor={colors.brandPrimary}
+            />
+          ) : undefined
+        }
       >
-        {displayList.length === 0 ? (
+        {!!bookingsError && (
+          <View style={styles.errorBanner} accessibilityRole="alert">
+            <Text style={styles.errorBannerText}>{bookingsError}</Text>
+            <Pressable onPress={refreshBookings}>
+              <Text style={styles.retryLink}>Retry</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {bookingsLoading && bookings.length === 0 ? (
+          <ActivityIndicator style={{ marginTop: 40 }} color={colors.brandPrimary} />
+        ) : displayList.length === 0 ? (
           <View style={styles.emptyCard}>
             <View style={styles.emptyIconCircle}>
               <Ionicons
@@ -152,7 +206,7 @@ export default function BookingsTabRoute() {
             <Text style={styles.emptySubtitle}>
               {activeTab === 'upcoming'
                 ? 'When you reserve a table along your travel route, it will appear here with ETA arrival countdowns.'
-                : 'Completed and cancelled highway bookings will be archived here.'}
+                : 'Completed and cancelled bookings will be archived here.'}
             </Text>
             {activeTab === 'upcoming' && (
               <Pressable
@@ -162,7 +216,7 @@ export default function BookingsTabRoute() {
                 accessibilityLabel="Find restaurants along route"
               >
                 <Ionicons name="compass-outline" size={18} color={colors.onBrand} />
-                <Text style={styles.findRestaurantsBtnText}>Find Pitstops on Route</Text>
+                <Text style={styles.findRestaurantsBtnText}>Find Restaurants on Route</Text>
               </Pressable>
             )}
           </View>
@@ -172,8 +226,8 @@ export default function BookingsTabRoute() {
               {/* Card Header: Ref code & Status */}
               <View style={styles.cardHeader}>
                 <View style={styles.refCodeWrapper}>
-                  <Text style={styles.refCode}>{booking.id}</Text>
-                  <Text style={styles.refSimulated}>SIMULATED</Text>
+                  <Text style={styles.refCode}>{booking.bookingRef || booking.id}</Text>
+                  {booking.isSimulated && <Text style={styles.refSimulated}>SIMULATED</Text>}
                 </View>
                 {getStatusBadge(booking.status)}
               </View>
@@ -238,7 +292,20 @@ export default function BookingsTabRoute() {
                       </Text>
                     </View>
                   ))}
+                  {!!booking.orderStatus && (
+                    <View style={[styles.itemPill, { borderColor: colors.brandPrimary }]}>
+                      <Text style={[styles.itemPillText, { color: colors.brandSecondary }]}>
+                        Kitchen: {booking.orderStatus}
+                      </Text>
+                    </View>
+                  )}
                 </View>
+              )}
+
+              {!!booking.rejectionReason && (
+                <Text style={styles.rejectionNote}>
+                  Reason: {booking.rejectionReason}
+                </Text>
               )}
 
               {/* Card Actions */}
@@ -263,7 +330,7 @@ export default function BookingsTabRoute() {
                   <Text style={[styles.actionBtnOutlineText, { color: colors.brandPrimary }]}>Route</Text>
                 </Pressable>
 
-                {booking.status === 'confirmed' && (
+                {(booking.status === 'pending' || booking.status === 'confirmed') && (
                   <Pressable
                     style={styles.cancelBtn}
                     onPress={() => handleCancel(booking)}
@@ -280,12 +347,14 @@ export default function BookingsTabRoute() {
         )}
 
         {/* Demo Notice */}
-        <View style={styles.footerNote}>
-          <Ionicons name="information-circle-outline" size={15} color={colors.mutedForeground} />
-          <Text style={styles.footerNoteText}>
-            Reservations are stored in shared client state. All cards reflect live additions made in the Discover flow.
-          </Text>
-        </View>
+        {DEMO_MODE && (
+          <View style={styles.footerNote}>
+            <Ionicons name="information-circle-outline" size={15} color={colors.mutedForeground} />
+            <Text style={styles.footerNoteText}>
+              Reservations are stored in shared client state. All cards reflect live additions made in the Discover flow.
+            </Text>
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -452,6 +521,47 @@ const styles = StyleSheet.create({
   },
   statusBadgeConfirmed: {
     backgroundColor: 'rgba(110, 231, 183, 0.12)',
+  },
+  statusBadgePending: {
+    backgroundColor: colors.warningBg,
+  },
+  statusDotAmber: {
+    width: 6,
+    height: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.warningText,
+  },
+  statusTextPending: {
+    fontSize: 10,
+    fontFamily: typography.fontFamily.bold,
+    color: colors.warningText,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(248, 113, 113, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(248, 113, 113, 0.35)',
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  errorBannerText: {
+    flex: 1,
+    color: colors.error,
+    fontSize: typography.fontSize.xs,
+    fontFamily: typography.fontFamily.medium,
+  },
+  retryLink: {
+    color: colors.brandPrimary,
+    fontSize: typography.fontSize.xs,
+    fontFamily: typography.fontFamily.bold,
+    marginLeft: spacing.sm,
+  },
+  rejectionNote: {
+    color: colors.error,
+    fontSize: typography.fontSize.xs,
+    fontFamily: typography.fontFamily.regular,
   },
   statusDotGreen: {
     width: 6,

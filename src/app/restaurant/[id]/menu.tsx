@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   StyleSheet,
@@ -12,9 +13,12 @@ import {
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getRestaurantById } from '../../../services/restaurantService';
+import {
+  fetchMenuByRestaurant,
+  fetchRestaurantById,
+} from '../../../services/restaurantService';
 import { useBooking } from '../../../store/bookingContext';
-import { MenuItem, CartItem } from '../../../data/mockData';
+import { MenuItem, CartItem, RestaurantData } from '../../../data/mockData';
 import { colors, radius, spacing, typography } from '../../../theme/tokens';
 import { DemoBanner } from '../../../components/DemoBanner';
 import { DEMO_MODE } from '../../../config';
@@ -24,7 +28,6 @@ const CATEGORIES = ['All', 'Starters', 'Main Course', 'Beverages', 'Desserts'] a
 export default function DigitalMenuScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const restaurantId = id || 'sample-1';
-  const restaurant = getRestaurantById(restaurantId);
 
   const {
     menuCatalog,
@@ -34,10 +37,39 @@ export default function DigitalMenuScreen() {
     getCartSummary,
   } = useBooking();
 
+  const [restaurant, setRestaurant] = useState<RestaurantData | undefined>(undefined);
+  const [liveMenuItems, setLiveMenuItems] = useState<MenuItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  const menuItems = menuCatalog[restaurantId] || [];
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError('');
+    Promise.all([
+      fetchRestaurantById(restaurantId),
+      fetchMenuByRestaurant(restaurantId),
+    ])
+      .then(([restData, menuData]) => {
+        if (!active) return;
+        setRestaurant(restData);
+        setLiveMenuItems(menuData);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLoadError(err instanceof Error ? err.message : 'Could not load digital menu.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [restaurantId]);
+
+  const menuItems = DEMO_MODE ? menuCatalog[restaurantId] || [] : liveMenuItems;
   const cartItems = getCart(restaurantId);
   const cartSummary = getCartSummary(restaurantId);
 
@@ -61,6 +93,25 @@ export default function DigitalMenuScreen() {
   const handleContinue = () => {
     router.push(`/reservation/${restaurantId}`);
   };
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.centerContainer}>
+        <ActivityIndicator size="large" color={colors.brandPrimary} />
+      </SafeAreaView>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <SafeAreaView style={styles.centerContainer}>
+        <Text style={styles.notFoundText}>{loadError}</Text>
+        <Pressable style={styles.backBtn} onPress={() => router.back()}>
+          <Text style={styles.backBtnText}>Go Back</Text>
+        </Pressable>
+      </SafeAreaView>
+    );
+  }
 
   if (!restaurant) {
     return (
@@ -182,12 +233,14 @@ export default function DigitalMenuScreen() {
           <Text style={styles.headerRestaurantName} numberOfLines={1}>
             {restaurant.name}
           </Text>
-          <Text style={styles.headerSubtitle}>Digital Menu & Highway Pre-Order</Text>
+          <Text style={styles.headerSubtitle}>Digital Menu & Pre-Order</Text>
         </View>
 
-        <View style={styles.sampleBadgeSmall}>
-          <Text style={styles.sampleBadgeSmallText}>SAMPLE</Text>
-        </View>
+        {DEMO_MODE && (
+          <View style={styles.sampleBadgeSmall}>
+            <Text style={styles.sampleBadgeSmallText}>SAMPLE</Text>
+          </View>
+        )}
       </View>
 
       {/* Search Input */}

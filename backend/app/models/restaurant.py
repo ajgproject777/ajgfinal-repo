@@ -1,9 +1,15 @@
 import uuid
-from typing import Optional
-from sqlalchemy import String, Boolean, Float, ForeignKey
-from sqlalchemy.dialects.postgresql import UUID
+from typing import Optional, List, TYPE_CHECKING
+from sqlalchemy import String, Boolean, Float, Integer, Text, ForeignKey
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.base import Base, UUIDPrimaryKeyMixin, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.models.user import User
+    from app.models.menu_item import MenuItem
+    from app.models.booking import Booking
+
 
 class Restaurant(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "restaurants"
@@ -12,7 +18,7 @@ class Restaurant(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="RESTRICT"),
         nullable=False,
-        index=True
+        index=True,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     # Strictly enforced unique Google Place ID in PostgreSQL (nullable for manual entries)
@@ -20,14 +26,14 @@ class Restaurant(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         String(255),
         unique=True,
         index=True,
-        nullable=True
+        nullable=True,
     )
     is_manual_entry: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     status: Mapped[str] = mapped_column(
         String(50),
         default="pending_verification",
         nullable=False,
-        index=True
+        index=True,
     )
     address: Mapped[str] = mapped_column(String(500), nullable=False)
     city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
@@ -37,7 +43,32 @@ class Restaurant(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     phone: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     contact_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
-    owner: Mapped["User"] = relationship("User")
+    # Extended DineGo discovery & owner dashboard fields
+    tagline: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    price_range: Mapped[str] = mapped_column(String(10), default="₹₹", nullable=False)
+    rating: Mapped[float] = mapped_column(Float, default=4.5, nullable=False)
+    reviews_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    opening_hours: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    image_uri: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    highway_corridor: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    highway_km_mark: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    off_route_km: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    detour_minutes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    amenities: Mapped[List[str]] = mapped_column(JSONB, default=list, nullable=False)
+    is_open: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    # Relationships
+    owner: Mapped["User"] = relationship("User", back_populates="restaurants")
+    menu_items: Mapped[List["MenuItem"]] = relationship(
+        "MenuItem",
+        back_populates="restaurant",
+        cascade="all, delete-orphan",
+    )
+    bookings: Mapped[List["Booking"]] = relationship(
+        "Booking",
+        back_populates="restaurant",
+    )
 
     def __repr__(self) -> str:
         return f"<Restaurant id={self.id} name={self.name} status={self.status}>"

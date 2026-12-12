@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard, CalendarDays, ShoppingBag, UtensilsCrossed,
-  Store, Settings, LogOut, ChevronRight,
+  Store, Settings, LogOut, ChevronRight, X,
 } from 'lucide-react';
 import type { NavPage } from '../types';
 
@@ -11,6 +11,9 @@ interface SidebarProps {
   onSignOut: () => void;
   restaurantName: string;
   isOpen: boolean;
+  isMobile?: boolean;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
 const NAV_ITEMS: { page: NavPage; label: string; icon: React.ReactNode }[] = [
@@ -23,9 +26,27 @@ const NAV_ITEMS: { page: NavPage; label: string; icon: React.ReactNode }[] = [
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
-  current, onNavigate, onSignOut, restaurantName, isOpen,
+  current,
+  onNavigate,
+  onSignOut,
+  restaurantName,
+  isOpen,
+  isMobile = false,
+  mobileOpen = false,
+  onCloseMobile,
 }) => {
-  return (
+  if (isMobile && !mobileOpen) {
+    return null;
+  }
+
+  const handleNavClick = (page: NavPage) => {
+    onNavigate(page);
+    if (isMobile) {
+      onCloseMobile?.();
+    }
+  };
+
+  const asideElement = (
     <aside style={{
       width: 240,
       minWidth: 240,
@@ -34,29 +55,54 @@ export const Sidebar: React.FC<SidebarProps> = ({
       display: 'flex',
       flexDirection: 'column',
       height: '100vh',
-      position: 'sticky',
+      position: isMobile ? 'fixed' : 'sticky',
       top: 0,
+      left: 0,
+      zIndex: isMobile ? 200 : undefined,
       flexShrink: 0,
+      boxShadow: isMobile ? '8px 0 32px rgba(0,0,0,0.6)' : undefined,
     }}>
       {/* Logo */}
       <div style={{
         padding: '1.25rem 1.25rem 1rem',
         borderBottom: '1px solid var(--border-color)',
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <div style={{
-            backgroundColor: 'var(--brand-orange)', padding: '0.45rem', borderRadius: 8,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: '0 4px 12px rgba(238,108,77,0.3)',
-          }}>
-            <UtensilsCrossed size={18} color="#FFFFFF" />
-          </div>
-          <div>
-            <div style={{ fontSize: '1.05rem', fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.2 }}>
-              Dine<span style={{ color: 'var(--brand-orange)' }}>Go</span>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <div style={{
+              backgroundColor: 'var(--brand-orange)', padding: '0.45rem', borderRadius: 8,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              boxShadow: '0 4px 12px rgba(238,108,77,0.3)',
+            }}>
+              <UtensilsCrossed size={18} color="#FFFFFF" />
             </div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 500 }}>Partner Portal</div>
+            <div>
+              <div style={{ fontSize: '1.05rem', fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.2 }}>
+                Dine<span style={{ color: 'var(--brand-orange)' }}>Go</span>
+              </div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 500 }}>Partner Portal</div>
+            </div>
           </div>
+
+          {isMobile && onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Close navigation menu"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 30,
+                height: 30,
+                borderRadius: 6,
+                color: 'var(--text-secondary)',
+                border: '1px solid var(--border-color)',
+              }}
+            >
+              <X size={16} />
+            </button>
+          )}
         </div>
 
         {/* Restaurant info */}
@@ -93,7 +139,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               key={page}
               id={`nav-${page}`}
-              onClick={() => onNavigate(page)}
+              onClick={() => handleNavClick(page)}
               aria-current={active ? 'page' : undefined}
               style={{
                 width: '100%', display: 'flex', alignItems: 'center',
@@ -155,4 +201,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
     </aside>
   );
+
+  if (isMobile) {
+    return (
+      <>
+        <div
+          onClick={onCloseMobile}
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.6)',
+            zIndex: 199,
+          }}
+        />
+        {asideElement}
+      </>
+    );
+  }
+
+  return asideElement;
 };

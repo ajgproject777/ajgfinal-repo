@@ -119,8 +119,8 @@ export interface RestaurantProfile {
   facilities: string[];
   verificationStatus: VerificationStatus;
   isOpen: boolean;
-  highwayCorridor: string;
-  highwayKmMark: number;
+  routeCorridor: string;
+  routeKmMark: number;
 }
 
 // ─── Notification ──────────────────────────────────────────────────────────

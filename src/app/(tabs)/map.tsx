@@ -1,5 +1,6 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   StyleSheet,
@@ -13,28 +14,29 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useBooking } from '../../store/bookingContext';
-import { MOCK_HIGHWAY_ROUTE, MOCK_RESTAURANTS, RestaurantData } from '../../data/mockData';
+import { searchAlongRoute } from '../../services/restaurantService';
+import { MOCK_TRAVEL_ROUTE, MOCK_RESTAURANTS, RestaurantData } from '../../data/mockData';
 import { colors, radius, spacing, typography } from '../../theme/tokens';
 import { DemoBanner } from '../../components/DemoBanner';
 import { DEMO_MODE } from '../../config';
 
 // ---------------------------------------------------------------------------
-// Geographically accurate coordinates for NH 66 Kochi → Kozhikode corridor
-// These are SAMPLE / DEMO coordinates aligned with actual highway positions.
+// Geographically accurate coordinates for Kochi → Kozhikode sample route
+// These are SAMPLE / DEMO coordinates along an example travel route.
 // ---------------------------------------------------------------------------
 const ORIGIN_COORD = { latitude: 10.0307, longitude: 76.3031 }; // Edappally, Kochi
 const DEST_COORD   = { latitude: 11.2588, longitude: 75.7804 }; // Kozhikode city
 
-/** Sample coordinates for each restaurant stop along NH 66 (DEMO DATA) */
+/** Sample coordinates for each restaurant/cafe stop along the route (DEMO DATA) */
 const RESTAURANT_COORDS: Record<string, { latitude: number; longitude: number }> = {
-  'sample-1': { latitude: 10.0372, longitude: 76.2903 }, // Near Edappally Toll, Kochi – KM 18
-  'sample-2': { latitude: 10.2325, longitude: 76.1987 }, // Kodungallur coastal link – KM 52
+  'sample-1': { latitude: 10.0372, longitude: 76.2903 }, // Near Edappally, Kochi – KM 18
+  'sample-2': { latitude: 10.2325, longitude: 76.1987 }, // Kodungallur link – KM 52
   'sample-3': { latitude: 10.6667, longitude: 76.1000 }, // Kuttippuram bypass – KM 98
   'sample-4': { latitude: 10.8700, longitude: 75.9800 }, // Valanchery, Malappuram – KM 135
   'sample-5': { latitude: 11.1886, longitude: 75.8286 }, // Ramanattukara, Kozhikode – KM 168
 };
 
-// Straight-line waypoints approximating NH 66; NOT a Directions API polyline.
+// Straight-line waypoints approximating the travel route; NOT a Directions API polyline.
 // Labelled PREVIEW — see notice banner in the UI.
 const ROUTE_PREVIEW_COORDS = [
   ORIGIN_COORD,
@@ -54,29 +56,79 @@ const INITIAL_REGION: Region = {
 };
 
 export default function RouteMapTabRoute() {
-  const { routeSearch } = useBooking();
+  const { routeSearch, discoveredRestaurants, setDiscoveredRestaurants } = useBooking();
+  const [loading, setLoading] = useState(false);
   const [selectedStopId, setSelectedStopId] = useState<string>('sample-1');
   const mapRef = useRef<MapView>(null);
 
+  useEffect(() => {
+    if (DEMO_MODE || discoveredRestaurants.length > 0) return;
+    let active = true;
+    setLoading(true);
+    searchAlongRoute({ from: routeSearch.from, destination: routeSearch.destination })
+      .then((rows) => {
+        if (!active) return;
+        setDiscoveredRestaurants(rows);
+        if (rows[0]) {
+          setSelectedStopId(rows[0].id);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [discoveredRestaurants.length, routeSearch.from, routeSearch.destination, setDiscoveredRestaurants]);
+
+  const restaurants: RestaurantData[] = DEMO_MODE
+    ? MOCK_RESTAURANTS
+    : discoveredRestaurants;
+
   const selectedRestaurant: RestaurantData | undefined =
-    MOCK_RESTAURANTS.find((r) => r.id === selectedStopId) || MOCK_RESTAURANTS[0];
+    restaurants.find((r) => r.id === selectedStopId) || restaurants[0];
+
+  const getCoordForRestaurant = (r: RestaurantData) => {
+    if (DEMO_MODE) {
+      return RESTAURANT_COORDS[r.id] || null;
+    }
+    if (
+      typeof r.latitude === 'number' &&
+      typeof r.longitude === 'number' &&
+      (r.latitude !== 0 || r.longitude !== 0)
+    ) {
+      return { latitude: r.latitude, longitude: r.longitude };
+    }
+    return null;
+  };
+
+  const firstLiveCoord = !DEMO_MODE && restaurants[0] ? getCoordForRestaurant(restaurants[0]) : null;
+  const computedInitialRegion: Region = firstLiveCoord
+    ? {
+        latitude: firstLiveCoord.latitude,
+        longitude: firstLiveCoord.longitude,
+        latitudeDelta: 1.55,
+        longitudeDelta: 0.90,
+      }
+    : INITIAL_REGION;
 
   const handleOpenRestaurant = (restaurantId: string) => {
     router.push(`/restaurant/${restaurantId}`);
   };
 
-  const handleMarkerPress = (restaurantId: string) => {
-    setSelectedStopId(restaurantId);
-    const coord = RESTAURANT_COORDS[restaurantId];
+  const handleMarkerPress = (restaurant: RestaurantData) => {
+    setSelectedStopId(restaurant.id);
+    const coord = getCoordForRestaurant(restaurant);
     if (coord && mapRef.current) {
       mapRef.current.animateToRegion(
         {
-          latitude:      coord.latitude - 0.04,
-          longitude:     coord.longitude,
-          latitudeDelta:  0.18,
+          latitude: coord.latitude - 0.04,
+          longitude: coord.longitude,
+          latitudeDelta: 0.18,
           longitudeDelta: 0.12,
         },
-        400,
+        400
       );
     }
   };
@@ -91,21 +143,23 @@ export default function RouteMapTabRoute() {
           <View style={styles.originDestRow}>
             <View style={styles.originDot} />
             <Text style={styles.originText} numberOfLines={1}>
-              {routeSearch.from || MOCK_HIGHWAY_ROUTE.from}
+              {routeSearch.from || MOCK_TRAVEL_ROUTE.from}
             </Text>
             <Ionicons name="arrow-forward" size={14} color={colors.brandPrimary} />
             <View style={styles.destDot} />
             <Text style={styles.destText} numberOfLines={1}>
-              {routeSearch.destination || MOCK_HIGHWAY_ROUTE.destination}
+              {routeSearch.destination || MOCK_TRAVEL_ROUTE.destination}
             </Text>
           </View>
 
           <View style={styles.corridorMetaRow}>
             <Text style={styles.corridorMeta}>
-              {MOCK_HIGHWAY_ROUTE.highway} · {routeSearch.distanceKm || 178} km · {routeSearch.estimatedDuration || '4h 15m'}
+              {DEMO_MODE
+                ? `${MOCK_TRAVEL_ROUTE.routeName} · ${routeSearch.distanceKm || 178} km · ${routeSearch.estimatedDuration || '4h 15m'}`
+                : 'Verified Restaurants & Cafes'}
             </Text>
             <View style={styles.pitstopCountPill}>
-              <Text style={styles.pitstopCountText}>{MOCK_HIGHWAY_ROUTE.stops.length} Pitstops</Text>
+              <Text style={styles.pitstopCountText}>{restaurants.length} Stops</Text>
             </View>
           </View>
         </View>
@@ -119,79 +173,97 @@ export default function RouteMapTabRoute() {
           ref={mapRef}
           style={styles.map}
           provider={PROVIDER_DEFAULT}
-          initialRegion={INITIAL_REGION}
+          initialRegion={computedInitialRegion}
           showsUserLocation={false}
           showsCompass={true}
           showsScale={Platform.OS === 'ios'}
           mapType="standard"
-          accessibilityLabel="NH 66 highway corridor map with restaurant pitstop markers"
+          accessibilityLabel="Travel route map with restaurant and cafe markers"
         >
-          {/* Origin marker */}
-          <Marker
-            coordinate={ORIGIN_COORD}
-            title="Departure"
-            description={routeSearch.from || MOCK_HIGHWAY_ROUTE.from}
-            pinColor={colors.brandPrimary}
-            accessibilityLabel="Departure point"
-          />
+          {DEMO_MODE && (
+            <>
+              {/* Origin marker */}
+              <Marker
+                coordinate={ORIGIN_COORD}
+                title="Departure"
+                description={routeSearch.from || MOCK_TRAVEL_ROUTE.from}
+                pinColor={colors.brandPrimary}
+                accessibilityLabel="Departure point"
+              />
 
-          {/* Destination marker */}
-          <Marker
-            coordinate={DEST_COORD}
-            title="Destination"
-            description={routeSearch.destination || MOCK_HIGHWAY_ROUTE.destination}
-            pinColor={colors.success}
-            accessibilityLabel="Destination point"
-          />
+              {/* Destination marker */}
+              <Marker
+                coordinate={DEST_COORD}
+                title="Destination"
+                description={routeSearch.destination || MOCK_TRAVEL_ROUTE.destination}
+                pinColor={colors.success}
+                accessibilityLabel="Destination point"
+              />
+            </>
+          )}
 
-          {/* Restaurant pitstop markers */}
-          {MOCK_RESTAURANTS.map((restaurant) => {
-            const coord = RESTAURANT_COORDS[restaurant.id];
+          {/* Restaurant and cafe stop markers */}
+          {restaurants.map((restaurant) => {
+            const coord = getCoordForRestaurant(restaurant);
             if (!coord) return null;
-            const isSelected = selectedStopId === restaurant.id;
+            const isSelected = selectedStopId === restaurant.id || (!restaurants.some((r) => r.id === selectedStopId) && restaurants[0]?.id === restaurant.id);
             return (
               <Marker
                 key={restaurant.id}
                 coordinate={coord}
                 title={restaurant.name}
                 description={`${restaurant.cuisine} · ⭐ ${restaurant.rating} · ${restaurant.offRouteKm} km off route`}
-                onPress={() => handleMarkerPress(restaurant.id)}
+                onPress={() => handleMarkerPress(restaurant)}
                 pinColor={isSelected ? '#FF6B35' : '#FFB59D'}
                 accessibilityLabel={`Restaurant marker: ${restaurant.name}`}
               />
             );
           })}
 
-          {/* Straight-line preview polyline — NOT a real driving route */}
-          <Polyline
-            coordinates={ROUTE_PREVIEW_COORDS}
-            strokeColor={colors.brandPrimary}
-            strokeWidth={2.5}
-            lineDashPattern={[8, 5]}
-          />
+          {/* Straight-line preview polyline in demo mode only */}
+          {DEMO_MODE && (
+            <Polyline
+              coordinates={ROUTE_PREVIEW_COORDS}
+              strokeColor={colors.brandPrimary}
+              strokeWidth={2.5}
+              lineDashPattern={[8, 5]}
+            />
+          )}
         </MapView>
+
+        {loading && (
+          <View style={styles.mapLoadingOverlay}>
+            <ActivityIndicator size="small" color={colors.brandPrimary} />
+          </View>
+        )}
 
         {/* Map legend overlay */}
         <View style={styles.mapLegend}>
-          <View style={styles.legendRow}>
-            <View style={[styles.legendDot, { backgroundColor: colors.brandPrimary }]} />
-            <Text style={styles.legendText}>Origin</Text>
-          </View>
+          {DEMO_MODE && (
+            <View style={styles.legendRow}>
+              <View style={[styles.legendDot, { backgroundColor: colors.brandPrimary }]} />
+              <Text style={styles.legendText}>Origin</Text>
+            </View>
+          )}
           <View style={styles.legendRow}>
             <View style={[styles.legendDot, { backgroundColor: '#FFB59D' }]} />
-            <Text style={styles.legendText}>Pitstop</Text>
+            <Text style={styles.legendText}>Stop</Text>
           </View>
-          <View style={styles.legendRow}>
-            <View style={[styles.legendDot, { backgroundColor: colors.success }]} />
-            <Text style={styles.legendText}>Dest.</Text>
-          </View>
+          {DEMO_MODE && (
+            <View style={styles.legendRow}>
+              <View style={[styles.legendDot, { backgroundColor: colors.success }]} />
+              <Text style={styles.legendText}>Dest.</Text>
+            </View>
+          )}
         </View>
 
-        {/* Route preview notice — honest labelling */}
-        <View style={styles.routePreviewBadge}>
-          <Ionicons name="git-branch-outline" size={10} color={colors.warningText} />
-          <Text style={styles.routePreviewBadgeText}>ROUTE PREVIEW · NOT A DRIVING ROUTE</Text>
-        </View>
+        {/* Route preview notice */}
+        {DEMO_MODE && (
+          <View style={styles.routePreviewBadge}>
+            <Ionicons name="git-branch-outline" size={10} color={colors.warningText} />
+            <Text style={styles.routePreviewBadgeText}>ROUTE PREVIEW · NOT A DRIVING ROUTE</Text>
+          </View>
+        )}
       </View>
 
       <ScrollView
@@ -204,15 +276,15 @@ export default function RouteMapTabRoute() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.stopStrip}
         >
-          {MOCK_HIGHWAY_ROUTE.stops.map((stop) => {
-            const isSelected = selectedStopId === stop.restaurantId;
+          {restaurants.map((rest) => {
+            const isSelected = selectedRestaurant?.id === rest.id;
             return (
               <Pressable
-                key={stop.restaurantId}
+                key={rest.id}
                 style={[styles.stopChip, isSelected && styles.stopChipActive]}
-                onPress={() => handleMarkerPress(stop.restaurantId)}
+                onPress={() => handleMarkerPress(rest)}
                 accessibilityRole="button"
-                accessibilityLabel={`Select pitstop ${stop.restaurantName}`}
+                accessibilityLabel={`Select stop ${rest.name}`}
               >
                 <Ionicons
                   name="restaurant"
@@ -220,10 +292,10 @@ export default function RouteMapTabRoute() {
                   color={isSelected ? colors.onBrand : colors.brandPrimary}
                 />
                 <Text style={[styles.stopChipText, isSelected && styles.stopChipTextActive]}>
-                  {stop.restaurantName.split(' ').slice(0, 2).join(' ')}
+                  {rest.name.split(' ').slice(0, 2).join(' ')}
                 </Text>
                 <View style={styles.kmBadge}>
-                  <Text style={styles.kmBadgeText}>KM {stop.km}</Text>
+                  <Text style={styles.kmBadgeText}>{rest.city || `${rest.offRouteKm} km`}</Text>
                 </View>
               </Pressable>
             );
@@ -236,7 +308,7 @@ export default function RouteMapTabRoute() {
             <View style={styles.drawerHeader}>
               <View style={styles.drawerHeaderLeft}>
                 <Ionicons name="pin" size={16} color={colors.brandPrimary} />
-                <Text style={styles.drawerTitle}>Selected Pitstop</Text>
+                <Text style={styles.drawerTitle}>Selected Stop</Text>
               </View>
               <View style={styles.drawerRatingPill}>
                 <Ionicons name="star" size={12} color="#FCD34D" />
@@ -292,13 +364,18 @@ export default function RouteMapTabRoute() {
           <Ionicons name="information-circle-outline" size={18} color={colors.partnerAccent} />
           <View style={{ flex: 1 }}>
             <Text style={styles.mapInfoTitle}>
-              {Platform.OS === 'ios' ? 'Apple Maps · Demo Data' : 'Google Maps · Demo Data'}
+              {DEMO_MODE
+                ? Platform.OS === 'ios'
+                  ? 'Apple Maps · Demo Data'
+                  : 'Google Maps · Demo Data'
+                : Platform.OS === 'ios'
+                  ? 'Apple Maps · Live Restaurant Locations'
+                  : 'Google Maps · Live Restaurant Locations'}
             </Text>
             <Text style={styles.mapInfoSubtitle}>
-              Map tiles via {Platform.OS === 'ios' ? 'Apple Maps' : 'Google Maps'}. Restaurant
-              markers and route preview use sample coordinates for the NH 66 corridor — not live
-              Google Places results. A dashed line connects stops as a preview only, not a computed
-              driving route.
+              {DEMO_MODE
+                ? `Map tiles via ${Platform.OS === 'ios' ? 'Apple Maps' : 'Google Maps'}. Restaurant and cafe markers and route preview use sample coordinates — not live Google Places results.`
+                : 'Markers reflect verified restaurant coordinates from your DineGo database. Live Google Directions route polylines connect in Phase 6.'}
             </Text>
           </View>
         </View>
@@ -384,6 +461,14 @@ const styles = StyleSheet.create({
   },
   map: {
     ...StyleSheet.absoluteFill,
+  },
+  mapLoadingOverlay: {
+    position: 'absolute',
+    top: spacing.sm,
+    right: spacing.sm,
+    backgroundColor: 'rgba(14,13,12,0.8)',
+    borderRadius: radius.pill,
+    padding: 8,
   },
   mapLegend: {
     position: 'absolute',

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, ChevronDown, LogOut, User } from 'lucide-react';
+import { Bell, ChevronDown, LogOut, Menu, User } from 'lucide-react';
 import type { NavPage, OwnerUser } from '../types';
 import { useDashboard } from '../store/DashboardContext';
 import { formatRelativeTime } from '../utils/formatters';
@@ -16,10 +16,20 @@ const PAGE_LABELS: Record<NavPage, string> = {
 interface TopbarProps {
   currentPage: NavPage;
   user: OwnerUser;
+  onNavigate: (page: NavPage) => void;
   onSignOut: () => void;
+  isMobile?: boolean;
+  onOpenMobileMenu?: () => void;
 }
 
-export const Topbar: React.FC<TopbarProps> = ({ currentPage, user, onSignOut }) => {
+export const Topbar: React.FC<TopbarProps> = ({
+  currentPage,
+  user,
+  onNavigate,
+  onSignOut,
+  isMobile = false,
+  onOpenMobileMenu,
+}) => {
   const { state, unreadCount, markAllNotificationsRead } = useDashboard();
   const [showNotifs, setShowNotifs] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
@@ -52,14 +62,38 @@ export const Topbar: React.FC<TopbarProps> = ({ currentPage, user, onSignOut }) 
       zIndex: 50,
       flexShrink: 0,
     }}>
-      {/* Page title */}
-      <div>
-        <h1 style={{ fontSize: '1rem', fontWeight: 700, letterSpacing: '-0.01em' }}>
-          {PAGE_LABELS[currentPage]}
-        </h1>
-        <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.05rem' }}>
-          {state.profile.name}
-        </p>
+      {/* Page title + optional mobile menu toggle */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
+        {isMobile && onOpenMobileMenu && (
+          <button
+            id="topbar-mobile-menu"
+            type="button"
+            onClick={onOpenMobileMenu}
+            aria-label="Open navigation menu"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 36,
+              height: 36,
+              borderRadius: 8,
+              border: '1px solid var(--border-color)',
+              backgroundColor: 'var(--bg-card)',
+              color: 'var(--text-primary)',
+              flexShrink: 0,
+            }}
+          >
+            <Menu size={18} />
+          </button>
+        )}
+        <div style={{ minWidth: 0 }}>
+          <h1 style={{ fontSize: '1rem', fontWeight: 700, letterSpacing: '-0.01em' }}>
+            {PAGE_LABELS[currentPage]}
+          </h1>
+          <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.05rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {state.profile.name}
+          </p>
+        </div>
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', position: 'relative' }}>
@@ -173,12 +207,19 @@ export const Topbar: React.FC<TopbarProps> = ({ currentPage, user, onSignOut }) 
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>{user.email}</div>
                 </div>
                 <div style={{ padding: '0.4rem' }}>
-                  <button style={{
-                    width: '100%', display: 'flex', alignItems: 'center', gap: '0.6rem',
-                    padding: '0.55rem 0.6rem', borderRadius: 6,
-                    fontSize: '0.82rem', color: 'var(--text-secondary)', cursor: 'pointer',
-                    transition: 'all 0.12s',
-                  }}
+                  <button
+                    id="topbar-my-profile"
+                    type="button"
+                    onClick={() => {
+                      onNavigate('profile');
+                      setShowProfile(false);
+                    }}
+                    style={{
+                      width: '100%', display: 'flex', alignItems: 'center', gap: '0.6rem',
+                      padding: '0.55rem 0.6rem', borderRadius: 6,
+                      fontSize: '0.82rem', color: 'var(--text-secondary)', cursor: 'pointer',
+                      transition: 'all 0.12s',
+                    }}
                     onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.05)'; e.currentTarget.style.color = 'var(--text-primary)'; }}
                     onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
                   >

@@ -63,7 +63,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
               </span>
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.1rem' }}>
-              {profile.openingHours} – {profile.closingHours} · {profile.highwayCorridor} · KM {profile.highwayKmMark}
+              {profile.openingHours} – {profile.closingHours} · {profile.routeCorridor} · KM {profile.routeKmMark}
             </div>
           </div>
         </div>

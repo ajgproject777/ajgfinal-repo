@@ -62,6 +62,7 @@ const newActivity = (
 });
 
 let menuIdCounter = 50;
+const ORDER_FLOW: OrderStatus[] = ['received', 'preparing', 'ready', 'completed'];
 
 // ─── Provider ──────────────────────────────────────────────────────────────
 
@@ -136,8 +137,6 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // ── Orders ───────────────────────────────────────────────────────────────
 
-  const ORDER_FLOW: OrderStatus[] = ['received', 'preparing', 'ready', 'completed'];
-
   const advanceOrderStatus = useCallback(
     (id: string) => {
       setState((prev) => ({
@@ -151,7 +150,7 @@ export const DashboardProvider: React.FC<{ children: React.ReactNode }> = ({
       }));
       pushActivity(`Order ${id} status advanced`, 'order');
     },
-    [pushActivity, ORDER_FLOW]
+    [pushActivity]
   );
 
   const cancelOrder = useCallback(

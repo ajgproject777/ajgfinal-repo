@@ -6,7 +6,7 @@ import { PasswordField } from '../components/PasswordField'
 import { PrimaryButton } from '../components/PrimaryButton'
 import { TextField } from '../components/TextField'
 import { MIN_PASSWORD_LENGTH, PHONE_PATTERN } from '../config'
-import { AuthUser, register } from '../services/authService'
+import { AuthUser, register, RegisterInput } from '../services/authService'
 import { colors, radius } from '../theme'
 import { passwordStrength, validateEmail, validateNewPassword } from '../validation'
 
@@ -20,9 +20,11 @@ const STRENGTH_COLORS = [colors.border, '#F87171', '#FBBF24', '#A3E635', '#34D39
 export function RegisterScreen({
   onRegistered,
   onBack,
+  onRegister = register,
 }: {
   onRegistered: (user: AuthUser) => void
   onBack: () => void
+  onRegister?: (input: RegisterInput) => Promise<AuthUser>
 }) {
   const [form, setForm] = useState<Form>(EMPTY)
   const [errors, setErrors] = useState<Errors>({})
@@ -58,7 +60,7 @@ export function RegisterScreen({
 
     setLoading(true)
     try {
-      const user = await register({
+      const user = await onRegister({
         name: form.name,
         email: form.email,
         phone: form.phone,

@@ -34,8 +34,8 @@ export const DEMO_PROFILE: RestaurantProfile = {
   name: 'Coastal Curry House',
   ownerName: 'AJG sample',
   description:
-    'Famous for crispy neer dosas with chicken sukka and crab ghee roast. Located right off the Kozhikode bypass with dedicated travel parking. A favourite pitstop for highway travellers on NH 66.',
-  address: 'Ramanattukara Highway Junction',
+    'Famous for crispy neer dosas with chicken sukka and crab ghee roast. Located right off the Kozhikode bypass with dedicated travel parking. A favourite stop for travellers.',
+  address: 'Ramanattukara Bypass Junction',
   city: 'Kozhikode',
   state: 'Kerala',
   pincode: '673633',
@@ -44,11 +44,11 @@ export const DEMO_PROFILE: RestaurantProfile = {
   cuisineTypes: ['Mangalorean', 'Malabar', 'Seafood'],
   openingHours: '11:30',
   closingHours: '23:00',
-  facilities: ['Private Dining Cabins', 'Fast Highway Exit', 'Generous Parking Space', 'UPI Payments', 'AC Dining'],
+  facilities: ['Private Dining Cabins', 'Quick Route Exit', 'Generous Parking Space', 'UPI Payments', 'AC Dining'],
   verificationStatus: 'verified',
   isOpen: true,
-  highwayCorridor: 'NH 66 (Kochi — Kozhikode)',
-  highwayKmMark: 168,
+  routeCorridor: 'Kochi — Kozhikode Route',
+  routeKmMark: 168,
 };
 
 // ─── Reservations ───────────────────────────────────────────────────────────
@@ -62,7 +62,7 @@ export const DEMO_RESERVATIONS: Reservation[] = [
     date: '2026-10-28',
     time: '19:30',
     guests: 3,
-    notes: 'Window table preferred, travelling with family on NH 66.',
+    notes: 'Window table preferred, travelling with family.',
     hasPreOrder: true,
     orderId: 'ORD-2026-1044',
     status: 'confirmed',

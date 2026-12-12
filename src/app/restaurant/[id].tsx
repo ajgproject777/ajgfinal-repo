@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   StyleSheet,
@@ -12,7 +13,8 @@ import {
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { getRestaurantById } from '../../services/restaurantService';
+import { fetchRestaurantById } from '../../services/restaurantService';
+import { RestaurantData } from '../../data/mockData';
 import { useBooking } from '../../store/bookingContext';
 import { colors, radius, spacing, typography } from '../../theme/tokens';
 import { DemoBanner } from '../../components/DemoBanner';
@@ -20,17 +22,49 @@ import { DEMO_MODE } from '../../config';
 
 export default function RestaurantDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const restaurant = getRestaurantById(id || 'sample-1');
+  const restaurantId = id || 'sample-1';
+  const [restaurant, setRestaurant] = useState<RestaurantData | undefined>(undefined);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const { getCartSummary } = useBooking();
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError('');
+    fetchRestaurantById(restaurantId)
+      .then((data) => {
+        if (active) setRestaurant(data);
+      })
+      .catch((err) => {
+        if (active) {
+          setLoadError(err instanceof Error ? err.message : 'Could not load restaurant details.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [restaurantId]);
 
   const cartSummary = restaurant ? getCartSummary(restaurant.id) : { count: 0, subtotal: 0 };
 
-  if (!restaurant) {
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.errorContainer}>
+        <ActivityIndicator size="large" color={colors.brandPrimary} />
+      </SafeAreaView>
+    );
+  }
+
+  if (loadError) {
     return (
       <SafeAreaView style={styles.errorContainer}>
         <Ionicons name="alert-circle-outline" size={56} color={colors.error} />
-        <Text style={styles.errorTitle}>Restaurant Not Found</Text>
-        <Text style={styles.errorSubtitle}>The requested highway dining stop could not be located in our sample records.</Text>
+        <Text style={styles.errorTitle}>Unable to Load</Text>
+        <Text style={styles.errorSubtitle}>{loadError}</Text>
         <Pressable
           style={styles.backButtonCenter}
           onPress={() => router.back()}
@@ -42,6 +76,26 @@ export default function RestaurantDetailsScreen() {
       </SafeAreaView>
     );
   }
+
+  if (!restaurant) {
+    return (
+      <SafeAreaView style={styles.errorContainer}>
+        <Ionicons name="alert-circle-outline" size={56} color={colors.error} />
+        <Text style={styles.errorTitle}>Restaurant Not Found</Text>
+        <Text style={styles.errorSubtitle}>The requested restaurant or cafe could not be located.</Text>
+        <Pressable
+          style={styles.backButtonCenter}
+          onPress={() => router.back()}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <Text style={styles.backButtonCenterText}>Back to Discover</Text>
+        </Pressable>
+      </SafeAreaView>
+    );
+  }
+
+  const isRestaurantOpen = restaurant.isOpen !== false;
 
   const handleCall = () => {
     if (restaurant.phone) {
@@ -76,11 +130,13 @@ export default function RestaurantDetailsScreen() {
               <Ionicons name="arrow-back" size={20} color={colors.foreground} />
             </Pressable>
 
-            <View style={styles.heroHeaderRight}>
-              <View style={styles.samplePill}>
-                <Text style={styles.samplePillText}>SIMULATED DATA</Text>
+            {DEMO_MODE && (
+              <View style={styles.heroHeaderRight}>
+                <View style={styles.samplePill}>
+                  <Text style={styles.samplePillText}>SIMULATED DATA</Text>
+                </View>
               </View>
-            </View>
+            )}
           </View>
 
           {/* Detour Badge Overlay */}
@@ -118,8 +174,20 @@ export default function RestaurantDetailsScreen() {
 
             <View style={styles.metaDivider} />
             <View style={styles.openPill}>
-              <View style={styles.openDot} />
-              <Text style={styles.openText}>Open Now</Text>
+              <View
+                style={[
+                  styles.openDot,
+                  !isRestaurantOpen && { backgroundColor: colors.error },
+                ]}
+              />
+              <Text
+                style={[
+                  styles.openText,
+                  !isRestaurantOpen && { color: colors.error },
+                ]}
+              >
+                {isRestaurantOpen ? 'Open Now' : 'Closed'}
+              </Text>
             </View>
           </View>
 
@@ -128,8 +196,12 @@ export default function RestaurantDetailsScreen() {
             <View style={styles.infoLine}>
               <Ionicons name="navigate-outline" size={18} color={colors.brandPrimary} />
               <View style={{ flex: 1 }}>
-                <Text style={styles.infoLabel}>Highway Corridor</Text>
-                <Text style={styles.infoValue}>{restaurant.highwayCorridor} · Mile {restaurant.highwayKmMark} km</Text>
+                <Text style={styles.infoLabel}>{DEMO_MODE ? 'Travel Route' : 'City'}</Text>
+                <Text style={styles.infoValue}>
+                  {DEMO_MODE
+                    ? `${restaurant.routeCorridor} · ${restaurant.routeKmMark} km`
+                    : restaurant.city || restaurant.routeCorridor}
+                </Text>
               </View>
             </View>
 
@@ -178,13 +250,13 @@ export default function RestaurantDetailsScreen() {
 
           {/* About Section */}
           <View style={styles.section}>
-            <Text style={styles.sectionHeader}>About This Pitstop</Text>
+            <Text style={styles.sectionHeader}>About This Place</Text>
             <Text style={styles.descriptionText}>{restaurant.description}</Text>
           </View>
 
-          {/* Amenities & Highway Comforts */}
+          {/* Amenities & Traveller Comforts */}
           <View style={styles.section}>
-            <Text style={styles.sectionHeader}>Highway Amenities</Text>
+            <Text style={styles.sectionHeader}>Traveller Amenities</Text>
             <View style={styles.amenitiesWrap}>
               {restaurant.amenities.map((item, idx) => (
                 <View key={idx} style={styles.amenityChip}>
@@ -196,35 +268,39 @@ export default function RestaurantDetailsScreen() {
           </View>
 
           {/* Popular Dishes */}
-          <View style={styles.section}>
-            <View style={styles.dishesHeaderRow}>
-              <Text style={styles.sectionHeader}>Signature Dishes</Text>
-              <Pressable
-                onPress={() => router.push(`/restaurant/${restaurant.id}/menu`)}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="View full menu"
-              >
-                <Text style={styles.viewFullMenuLink}>Full Menu →</Text>
-              </Pressable>
+          {restaurant.popularDishes.length > 0 && (
+            <View style={styles.section}>
+              <View style={styles.dishesHeaderRow}>
+                <Text style={styles.sectionHeader}>Signature Dishes</Text>
+                <Pressable
+                  onPress={() => router.push(`/restaurant/${restaurant.id}/menu`)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="View full menu"
+                >
+                  <Text style={styles.viewFullMenuLink}>Full Menu →</Text>
+                </Pressable>
+              </View>
+              <View style={styles.dishesGrid}>
+                {restaurant.popularDishes.map((dish, idx) => (
+                  <View key={idx} style={styles.dishPill}>
+                    <Ionicons name="restaurant-outline" size={14} color={colors.brandSecondary} />
+                    <Text style={styles.dishPillText}>{dish}</Text>
+                  </View>
+                ))}
+              </View>
             </View>
-            <View style={styles.dishesGrid}>
-              {restaurant.popularDishes.map((dish, idx) => (
-                <View key={idx} style={styles.dishPill}>
-                  <Ionicons name="restaurant-outline" size={14} color={colors.brandSecondary} />
-                  <Text style={styles.dishPillText}>{dish}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
+          )}
 
           {/* Sample Mode Notice */}
-          <View style={styles.noticeBox}>
-            <Ionicons name="information-circle-outline" size={18} color={colors.warningText} />
-            <Text style={styles.noticeText}>
-              Presentation Prototype: Real-time kitchen slot holds and GPS geofence arrival notifications connect with the FastAPI backend in Phase 3.
-            </Text>
-          </View>
+          {DEMO_MODE && (
+            <View style={styles.noticeBox}>
+              <Ionicons name="information-circle-outline" size={18} color={colors.warningText} />
+              <Text style={styles.noticeText}>
+                Presentation Prototype: Real-time kitchen slot holds and GPS geofence arrival notifications connect in a later phase.
+              </Text>
+            </View>
+          )}
         </View>
       </ScrollView>
 
@@ -243,13 +319,16 @@ export default function RestaurantDetailsScreen() {
         </Pressable>
 
         <Pressable
-          style={styles.bookButton}
+          style={[styles.bookButton, !isRestaurantOpen && { opacity: 0.5 }]}
+          disabled={!isRestaurantOpen}
           onPress={() => router.push(`/reservation/${restaurant.id}`)}
           accessibilityRole="button"
           accessibilityLabel="Reserve table"
         >
-          <Text style={styles.bookButtonText}>Reserve Table</Text>
-          <Ionicons name="arrow-forward" size={16} color={colors.onBrand} />
+          <Text style={styles.bookButtonText}>
+            {isRestaurantOpen ? 'Reserve Table' : 'Currently Closed'}
+          </Text>
+          {isRestaurantOpen && <Ionicons name="arrow-forward" size={16} color={colors.onBrand} />}
         </Pressable>
       </View>
     </View>

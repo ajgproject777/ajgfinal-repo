@@ -95,7 +95,3 @@ export const VegBadge: React.FC<{ isVeg: boolean }> = ({ isVeg }) => (
     }} />
   </span>
 );
-
-// ─── Existing StatusBadge kept for backward compat ─────────────────────────
-
-export { StatusBadge } from './StatusBadge';

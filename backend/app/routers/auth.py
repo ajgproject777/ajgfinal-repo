@@ -12,8 +12,15 @@ from app.core.security import (
 from app.dependencies import get_db
 from app.models.user import User
 from app.models.token import RefreshToken
+from app.models.restaurant import Restaurant
+from app.models.verification import RestaurantVerification
 from app.schemas.auth import (
     RegisterRequest,
+    OwnerRegisterRequest,
+    OwnerRegisterResponse,
+    OwnerRestaurantSummary,
+    VerificationSummary,
+    UserResponse,
     LoginRequest,
     TokenResponse,
     RefreshTokenRequest,
@@ -45,13 +52,14 @@ async def register(
     # Hash password with bcrypt
     hashed = hash_password(data.password)
 
-    # Create user
+    # Public registration strictly creates traveller accounts;
+    # owner/admin roles require an authorized provisioning or approval workflow.
     new_user = User(
         email=data.email.lower().strip(),
         password_hash=hashed,
         name=data.name.strip(),
         phone=data.phone.strip() if data.phone else None,
-        role=data.role,
+        role="traveller",
         is_active=True,
     )
     db.add(new_user)
@@ -76,6 +84,87 @@ async def register(
         refresh_token=raw_refresh_token,
         token_type="bearer",
         expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
+
+@router.post(
+    "/register-owner",
+    response_model=OwnerRegisterResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Register a restaurant/cafe owner with KYC/FSSAI verification",
+)
+async def register_owner(
+    data: OwnerRegisterRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    normalized_email = data.email.lower().strip()
+    existing_user_query = select(User).where(User.email == normalized_email)
+    existing_user = (await db.execute(existing_user_query)).scalar_one_or_none()
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email address already exists",
+        )
+
+    hashed = hash_password(data.password)
+
+    new_owner = User(
+        email=normalized_email,
+        password_hash=hashed,
+        name=data.name.strip(),
+        phone=data.phone.strip() if data.phone else None,
+        role="owner",
+        is_active=True,
+    )
+    db.add(new_owner)
+    await db.flush()
+
+    new_restaurant = Restaurant(
+        owner_id=new_owner.id,
+        name=data.restaurant_name.strip(),
+        is_manual_entry=True,
+        status="pending_verification",
+        address=data.address.strip(),
+        city=data.city.strip(),
+        latitude=data.latitude,
+        longitude=data.longitude,
+        cuisine=data.cuisine.strip(),
+        phone=data.phone.strip() if data.phone else None,
+        contact_email=str(data.contact_email or normalized_email).lower().strip(),
+    )
+    db.add(new_restaurant)
+    await db.flush()
+
+    verification = RestaurantVerification(
+        restaurant_id=new_restaurant.id,
+        document_type=data.document_type,
+        document_url=data.document_url.strip(),
+        license_number=data.license_number.strip(),
+        submitted_notes=data.submitted_notes.strip() if data.submitted_notes else None,
+        status="pending",
+    )
+    db.add(verification)
+    await db.flush()
+
+    access_token = create_access_token(subject=str(new_owner.id), role=new_owner.role)
+    raw_refresh_token, token_hash, expires_at = create_refresh_token(user_id=str(new_owner.id))
+
+    refresh_record = RefreshToken(
+        user_id=new_owner.id,
+        token_hash=token_hash,
+        expires_at=expires_at,
+        revoked=False,
+    )
+    db.add(refresh_record)
+    await db.commit()
+
+    return OwnerRegisterResponse(
+        access_token=access_token,
+        refresh_token=raw_refresh_token,
+        token_type="bearer",
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        user=UserResponse.model_validate(new_owner),
+        restaurant=OwnerRestaurantSummary.model_validate(new_restaurant),
+        verification=VerificationSummary.model_validate(verification),
     )
 
 @router.post(
@@ -122,6 +211,87 @@ async def login(
         refresh_token=raw_refresh_token,
         token_type="bearer",
         expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
+
+@router.post(
+    "/register-owner",
+    response_model=OwnerRegisterResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Register a restaurant/cafe owner with KYC/FSSAI verification",
+)
+async def register_owner(
+    data: OwnerRegisterRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    normalized_email = data.email.lower().strip()
+    existing_user_query = select(User).where(User.email == normalized_email)
+    existing_user = (await db.execute(existing_user_query)).scalar_one_or_none()
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email address already exists",
+        )
+
+    hashed = hash_password(data.password)
+
+    new_owner = User(
+        email=normalized_email,
+        password_hash=hashed,
+        name=data.name.strip(),
+        phone=data.phone.strip() if data.phone else None,
+        role="owner",
+        is_active=True,
+    )
+    db.add(new_owner)
+    await db.flush()
+
+    new_restaurant = Restaurant(
+        owner_id=new_owner.id,
+        name=data.restaurant_name.strip(),
+        is_manual_entry=True,
+        status="pending_verification",
+        address=data.address.strip(),
+        city=data.city.strip(),
+        latitude=data.latitude,
+        longitude=data.longitude,
+        cuisine=data.cuisine.strip(),
+        phone=data.phone.strip() if data.phone else None,
+        contact_email=str(data.contact_email or normalized_email).lower().strip(),
+    )
+    db.add(new_restaurant)
+    await db.flush()
+
+    verification = RestaurantVerification(
+        restaurant_id=new_restaurant.id,
+        document_type=data.document_type,
+        document_url=data.document_url.strip(),
+        license_number=data.license_number.strip(),
+        submitted_notes=data.submitted_notes.strip() if data.submitted_notes else None,
+        status="pending",
+    )
+    db.add(verification)
+    await db.flush()
+
+    access_token = create_access_token(subject=str(new_owner.id), role=new_owner.role)
+    raw_refresh_token, token_hash, expires_at = create_refresh_token(user_id=str(new_owner.id))
+
+    refresh_record = RefreshToken(
+        user_id=new_owner.id,
+        token_hash=token_hash,
+        expires_at=expires_at,
+        revoked=False,
+    )
+    db.add(refresh_record)
+    await db.commit()
+
+    return OwnerRegisterResponse(
+        access_token=access_token,
+        refresh_token=raw_refresh_token,
+        token_type="bearer",
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        user=UserResponse.model_validate(new_owner),
+        restaurant=OwnerRestaurantSummary.model_validate(new_restaurant),
+        verification=VerificationSummary.model_validate(verification),
     )
 
 @router.post(

@@ -43,6 +43,9 @@ export default function BookingConfirmationScreen() {
     );
   }
 
+  const displayRef = booking.bookingRef || booking.id;
+  const isPending = booking.status === 'pending';
+
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
       {DEMO_MODE && <DemoBanner />}
@@ -51,20 +54,36 @@ export default function BookingConfirmationScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Success Animated/Themed Checkmark Header */}
+        {/* Status Header */}
         <View style={styles.successHeader}>
-          <View style={styles.checkCircle}>
-            <Ionicons name="checkmark-sharp" size={42} color={colors.success} />
+          <View
+            style={[
+              styles.checkCircle,
+              isPending && {
+                backgroundColor: colors.warningBg,
+                borderColor: colors.warningText,
+              },
+            ]}
+          >
+            <Ionicons
+              name={isPending ? 'time-outline' : 'checkmark-sharp'}
+              size={42}
+              color={isPending ? colors.warningText : colors.success}
+            />
           </View>
-          <Text style={styles.successHeading}>Reservation Confirmed!</Text>
+          <Text style={styles.successHeading}>
+            {isPending ? 'Reservation Submitted!' : 'Reservation Confirmed!'}
+          </Text>
           <Text style={styles.successSubheading}>
-            Your highway pitstop table has been reserved successfully.
+            {isPending
+              ? 'Your booking request has been sent to the restaurant for confirmation.'
+              : 'Your table reservation has been confirmed.'}
           </Text>
 
           {/* Reference Pill */}
           <View style={styles.refPill}>
             <Text style={styles.refLabel}>Booking Reference</Text>
-            <Text style={styles.refCode}>{booking.id}</Text>
+            <Text style={styles.refCode}>{displayRef}</Text>
           </View>
         </View>
 
@@ -146,25 +165,27 @@ export default function BookingConfirmationScreen() {
           </View>
         )}
 
-        {/* Highway Arrival Advice */}
+        {/* Arrival Hold Advice */}
         <View style={styles.highwayAdviceCard}>
           <Ionicons name="navigate-circle-outline" size={24} color="#FCD34D" />
           <View style={{ flex: 1 }}>
-            <Text style={styles.adviceHeading}>Highway Corridor Hold</Text>
+            <Text style={styles.adviceHeading}>Arrival Table Hold</Text>
             <Text style={styles.adviceText}>
-              Your table is guaranteed for 20 minutes past your selected arrival time. Present booking reference{' '}
-              <Text style={{ fontFamily: typography.fontFamily.bold, color: '#FCD34D' }}>{booking.id}</Text> at the entrance host stand.
+              Your table is held for 20 minutes past your selected arrival time. Present booking reference{' '}
+              <Text style={{ fontFamily: typography.fontFamily.bold, color: '#FCD34D' }}>{displayRef}</Text> at the entrance host stand.
             </Text>
           </View>
         </View>
 
         {/* Honest Demo Notification */}
-        <View style={styles.demoNoticeBox}>
-          <Ionicons name="information-circle-outline" size={16} color={colors.warningText} />
-          <Text style={styles.demoNoticeText}>
-            Simulated major project prototype: This reservation has been saved in local memory. You can view, manage, or cancel it anytime in the Bookings tab.
-          </Text>
-        </View>
+        {DEMO_MODE && (
+          <View style={styles.demoNoticeBox}>
+            <Ionicons name="information-circle-outline" size={16} color={colors.warningText} />
+            <Text style={styles.demoNoticeText}>
+              Simulated major project prototype: This reservation has been saved in local memory. You can view, manage, or cancel it anytime in the Bookings tab.
+            </Text>
+          </View>
+        )}
 
         {/* Primary Action Buttons */}
         <View style={styles.actionsContainer}>

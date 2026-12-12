@@ -153,7 +153,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, onSignOut }) =
             },
             {
               id: 'notif-sms',
-              title: 'Highway Fast-Alert SMS',
+              title: 'Arrival Fast-Alert SMS',
               desc: 'Send urgent SMS notifications when a customer is within 15 km of your restaurant.',
               icon: <Smartphone size={16} color="#10B981" />,
               checked: smsAlerts,
@@ -214,7 +214,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, onSignOut }) =
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.95rem', fontWeight: 700, marginBottom: '1rem' }}>
           <Sliders size={17} color="var(--brand-gold)" />
-          <span>Highway Booking Settings</span>
+          <span>Route Booking Settings</span>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
@@ -243,7 +243,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, onSignOut }) =
               <option value="30">30 minutes before booking</option>
             </select>
             <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>
-              Minimum advance notice required for incoming highway travellers.
+              Minimum advance notice required for incoming travellers.
             </span>
           </div>
 
@@ -272,7 +272,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, onSignOut }) =
               <option value="25">25 km before arrival</option>
             </select>
             <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>
-              Distance milestone on NH 66 to send kitchen prep alerts.
+              Distance before arrival to send kitchen prep alerts.
             </span>
           </div>
         </div>
