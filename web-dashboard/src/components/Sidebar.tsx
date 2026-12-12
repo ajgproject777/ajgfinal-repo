@@ -3,12 +3,15 @@ import {
   LayoutDashboard, CalendarDays, ShoppingBag, UtensilsCrossed,
   Store, Settings, LogOut, ChevronRight, X,
 } from 'lucide-react';
-import type { NavPage } from '../types';
+import type { NavPage, RestaurantProfile } from '../types';
 
 interface SidebarProps {
   current: NavPage;
   onNavigate: (page: NavPage) => void;
   onSignOut: () => void;
+  restaurants?: RestaurantProfile[];
+  selectedRestaurantId?: string | null;
+  onSelectRestaurant?: (id: string) => void;
   restaurantName: string;
   isOpen: boolean;
   isMobile?: boolean;
@@ -29,6 +32,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   current,
   onNavigate,
   onSignOut,
+  restaurants = [],
+  selectedRestaurantId,
+  onSelectRestaurant,
   restaurantName,
   isOpen,
   isMobile = false,
@@ -105,7 +111,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        {/* Restaurant info */}
+        {/* Restaurant switcher / info */}
         <div style={{
           marginTop: '0.85rem',
           padding: '0.6rem 0.75rem',
@@ -113,9 +119,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
           backgroundColor: 'var(--bg-card)',
           border: '1px solid var(--border-color)',
         }}>
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 500, marginBottom: '0.2rem' }}>Managing</div>
-          <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.3 }}>{restaurantName}</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.35rem' }}>
+          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 500, marginBottom: '0.25rem' }}>Managing</div>
+          {restaurants.length > 1 && onSelectRestaurant ? (
+            <select
+              id="sidebar-restaurant-select"
+              value={selectedRestaurantId || restaurants[0].id}
+              onChange={(e) => onSelectRestaurant(e.target.value)}
+              style={{
+                width: '100%',
+                backgroundColor: 'var(--bg-secondary)',
+                color: 'var(--text-primary)',
+                border: '1px solid var(--border-color)',
+                borderRadius: 6,
+                padding: '0.35rem 0.45rem',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                fontFamily: 'var(--font-family)',
+                cursor: 'pointer',
+                outline: 'none',
+              }}
+            >
+              {restaurants.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.3 }}>{restaurantName}</div>
+          )}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.4rem' }}>
             <span style={{
               width: 6, height: 6, borderRadius: '50%',
               backgroundColor: isOpen ? '#10B981' : '#EF4444',

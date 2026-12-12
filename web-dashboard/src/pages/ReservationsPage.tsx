@@ -4,7 +4,7 @@ import { useDashboard } from '../store/DashboardContext';
 import { ReservationBadge } from '../components/Badges';
 import { Modal } from '../components/Modal';
 import { displayDate, formatDateTime } from '../utils/formatters';
-import type { Reservation, ReservationStatus } from '../types';
+import type { ReservationStatus } from '../types';
 
 const STATUS_OPTIONS: Array<ReservationStatus | 'all'> = ['all', 'pending', 'confirmed', 'completed', 'cancelled', 'rejected'];
 
@@ -13,34 +13,87 @@ export const ReservationsPage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState<ReservationStatus | 'all'>('all');
-  const [selected, setSelected] = useState<Reservation | null>(null);
-  const [rejectModal, setRejectModal] = useState<{ id: string } | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [rejectModal, setRejectModal] = useState<{ id: string; ref: string } | null>(null);
   const [rejectReason, setRejectReason] = useState('');
-  const [cancelConfirmId, setCancelConfirmId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [cancelConfirm, setCancelConfirm] = useState<{ id: string; ref: string } | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3000);
+  const selected = selectedId
+    ? state.reservations.find((r) => r.id === selectedId) ?? null
+    : null;
+
+  const showToast = (msg: string, isError = false) => {
+    setToast({ msg, isError });
+    setTimeout(() => setToast(null), 3200);
   };
 
   const filtered = state.reservations.filter((r) => {
     const q = search.toLowerCase();
-    const matchSearch = r.id.toLowerCase().includes(q) || r.customerName.toLowerCase().includes(q) || r.customerEmail.toLowerCase().includes(q);
+    const matchSearch =
+      r.bookingRef.toLowerCase().includes(q) ||
+      r.id.toLowerCase().includes(q) ||
+      r.customerName.toLowerCase().includes(q) ||
+      r.customerEmail.toLowerCase().includes(q);
     const matchStatus = filterStatus === 'all' || r.status === filterStatus;
     return matchSearch && matchStatus;
   });
 
-  const handleConfirm = (id: string) => { confirmReservation(id); showToast('Reservation confirmed.'); setSelected(null); };
-  const handleComplete = (id: string) => { completeReservation(id); showToast('Reservation marked as completed.'); setSelected(null); };
-  const handleCancel = (id: string) => { cancelReservation(id); setCancelConfirmId(null); showToast('Reservation cancelled.'); setSelected(null); };
-  const handleReject = () => {
+  const handleConfirm = async (id: string) => {
+    setBusyId(id);
+    try {
+      await confirmReservation(id);
+      showToast('Reservation confirmed.');
+      setSelectedId(null);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to confirm reservation.', true);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleComplete = async (id: string) => {
+    setBusyId(id);
+    try {
+      await completeReservation(id);
+      showToast('Reservation marked as completed.');
+      setSelectedId(null);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to complete reservation.', true);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCancel = async (id: string) => {
+    setBusyId(id);
+    try {
+      await cancelReservation(id);
+      setCancelConfirm(null);
+      setSelectedId(null);
+      showToast('Reservation cancelled.');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to cancel reservation.', true);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleReject = async () => {
     if (!rejectModal) return;
-    rejectReservation(rejectModal.id, rejectReason || 'No reason provided.');
-    setRejectModal(null);
-    setRejectReason('');
-    showToast('Reservation rejected.');
-    setSelected(null);
+    setBusyId(rejectModal.id);
+    try {
+      await rejectReservation(rejectModal.id, rejectReason || 'No reason provided.');
+      setRejectModal(null);
+      setRejectReason('');
+      setSelectedId(null);
+      showToast('Reservation rejected.');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to reject reservation.', true);
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -50,11 +103,11 @@ export const ReservationsPage: React.FC = () => {
         <div style={{
           position: 'fixed', top: 80, right: 24, zIndex: 999,
           padding: '0.75rem 1.25rem', borderRadius: 10,
-          backgroundColor: '#10B981', color: '#fff',
+          backgroundColor: toast.isError ? '#EF4444' : '#10B981', color: '#fff',
           fontSize: '0.85rem', fontWeight: 600,
           boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
         }}>
-          {toast}
+          {toast.msg}
         </div>
       )}
 
@@ -115,7 +168,9 @@ export const ReservationsPage: React.FC = () => {
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={8} style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                    No reservations match your search.
+                    {state.reservations.length === 0
+                      ? 'No reservations have been received yet for this establishment.'
+                      : 'No reservations match your search.'}
                   </td>
                 </tr>
               ) : filtered.map((r) => (
@@ -125,7 +180,7 @@ export const ReservationsPage: React.FC = () => {
                   onMouseEnter={(e) => { (e.currentTarget as HTMLTableRowElement).style.backgroundColor = 'rgba(255,255,255,0.02)'; }}
                   onMouseLeave={(e) => { (e.currentTarget as HTMLTableRowElement).style.backgroundColor = 'transparent'; }}
                 >
-                  <td style={{ padding: '0.75rem 1rem', fontWeight: 700, color: 'var(--brand-orange)', whiteSpace: 'nowrap' }}>{r.id}</td>
+                  <td style={{ padding: '0.75rem 1rem', fontWeight: 700, color: 'var(--brand-orange)', whiteSpace: 'nowrap' }}>{r.bookingRef}</td>
                   <td style={{ padding: '0.75rem 1rem', whiteSpace: 'nowrap' }}>
                     <div style={{ fontWeight: 600 }}>{r.customerName}</div>
                     <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.1rem' }}>{r.customerEmail}</div>
@@ -146,17 +201,17 @@ export const ReservationsPage: React.FC = () => {
                   <td style={{ padding: '0.75rem 1rem' }}><ReservationBadge status={r.status} /></td>
                   <td style={{ padding: '0.75rem 1rem' }}>
                     <div style={{ display: 'flex', gap: '0.4rem' }}>
-                      <ActionBtn icon={<Eye size={13} />} label="View" onClick={() => setSelected(r)} color="#7BD0FF" />
+                      <ActionBtn icon={<Eye size={13} />} label="View" onClick={() => setSelectedId(r.id)} color="#7BD0FF" />
                       {r.status === 'pending' && (
                         <>
-                          <ActionBtn icon={<CheckCircle size={13} />} label="Confirm" onClick={() => handleConfirm(r.id)} color="#10B981" />
-                          <ActionBtn icon={<XCircle size={13} />} label="Reject" onClick={() => setRejectModal({ id: r.id })} color="#EF4444" />
+                          <ActionBtn icon={<CheckCircle size={13} />} label="Confirm" disabled={busyId === r.id} onClick={() => handleConfirm(r.id)} color="#10B981" />
+                          <ActionBtn icon={<XCircle size={13} />} label="Reject" disabled={busyId === r.id} onClick={() => setRejectModal({ id: r.id, ref: r.bookingRef })} color="#EF4444" />
                         </>
                       )}
                       {r.status === 'confirmed' && (
                         <>
-                          <ActionBtn icon={<CheckCheck size={13} />} label="Complete" onClick={() => handleComplete(r.id)} color="#10B981" />
-                          <ActionBtn icon={<Trash2 size={13} />} label="Cancel" onClick={() => setCancelConfirmId(r.id)} color="#EF4444" />
+                          <ActionBtn icon={<CheckCheck size={13} />} label="Complete" disabled={busyId === r.id} onClick={() => handleComplete(r.id)} color="#10B981" />
+                          <ActionBtn icon={<Trash2 size={13} />} label="Cancel" disabled={busyId === r.id} onClick={() => setCancelConfirm({ id: r.id, ref: r.bookingRef })} color="#EF4444" />
                         </>
                       )}
                     </div>
@@ -170,7 +225,7 @@ export const ReservationsPage: React.FC = () => {
 
       {/* Detail modal */}
       {selected && (
-        <Modal title={`Reservation ${selected.id}`} onClose={() => setSelected(null)} width={580}>
+        <Modal title={`Reservation ${selected.bookingRef}`} onClose={() => setSelectedId(null)} width={580}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
@@ -186,7 +241,7 @@ export const ReservationsPage: React.FC = () => {
                 ['Guests', String(selected.guests)],
                 ['Pre-Order', selected.hasPreOrder ? selected.orderId ?? 'Yes' : 'No'],
                 ['Booked', formatDateTime(selected.createdAt)],
-                ['Route', 'Kochi — Kozhikode'],
+                ['Location', selected.restaurantName],
               ].map(([label, value]) => (
                 <div key={label} style={{ backgroundColor: 'var(--bg-card)', borderRadius: 8, padding: '0.65rem 0.85rem' }}>
                   <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.25rem' }}>{label}</div>
@@ -210,14 +265,14 @@ export const ReservationsPage: React.FC = () => {
             <div style={{ display: 'flex', gap: '0.6rem', paddingTop: '0.5rem' }}>
               {selected.status === 'pending' && (
                 <>
-                  <button onClick={() => handleConfirm(selected.id)} style={btnStyle('#10B981')}><CheckCircle size={14} /> Confirm</button>
-                  <button onClick={() => { setSelected(null); setRejectModal({ id: selected.id }); }} style={btnStyle('#EF4444')}><XCircle size={14} /> Reject</button>
+                  <button disabled={busyId === selected.id} onClick={() => handleConfirm(selected.id)} style={btnStyle('#10B981')}><CheckCircle size={14} /> Confirm</button>
+                  <button disabled={busyId === selected.id} onClick={() => { const ref = selected.bookingRef; const id = selected.id; setSelectedId(null); setRejectModal({ id, ref }); }} style={btnStyle('#EF4444')}><XCircle size={14} /> Reject</button>
                 </>
               )}
               {selected.status === 'confirmed' && (
                 <>
-                  <button onClick={() => handleComplete(selected.id)} style={btnStyle('#10B981')}><CheckCheck size={14} /> Mark Completed</button>
-                  <button onClick={() => { setSelected(null); setCancelConfirmId(selected.id); }} style={btnStyle('#EF4444')}><Trash2 size={14} /> Cancel</button>
+                  <button disabled={busyId === selected.id} onClick={() => handleComplete(selected.id)} style={btnStyle('#10B981')}><CheckCheck size={14} /> Mark Completed</button>
+                  <button disabled={busyId === selected.id} onClick={() => { const ref = selected.bookingRef; const id = selected.id; setSelectedId(null); setCancelConfirm({ id, ref }); }} style={btnStyle('#EF4444')}><Trash2 size={14} /> Cancel</button>
                 </>
               )}
             </div>
@@ -229,7 +284,7 @@ export const ReservationsPage: React.FC = () => {
       {rejectModal && (
         <Modal title="Reject Reservation" onClose={() => { setRejectModal(null); setRejectReason(''); }} width={440}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Provide an optional reason for rejecting reservation <strong style={{ color: 'var(--text-primary)' }}>{rejectModal.id}</strong>.</p>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Provide an optional reason for rejecting reservation <strong style={{ color: 'var(--text-primary)' }}>{rejectModal.ref}</strong>.</p>
             <textarea
               id="reject-reason-input"
               value={rejectReason}
@@ -244,7 +299,7 @@ export const ReservationsPage: React.FC = () => {
               }}
             />
             <div style={{ display: 'flex', gap: '0.6rem' }}>
-              <button onClick={handleReject} style={btnStyle('#EF4444')}><XCircle size={14} /> Confirm Rejection</button>
+              <button disabled={busyId === rejectModal.id} onClick={handleReject} style={btnStyle('#EF4444')}><XCircle size={14} /> Confirm Rejection</button>
               <button onClick={() => { setRejectModal(null); setRejectReason(''); }} style={btnStyle('var(--text-muted)')}>Cancel</button>
             </div>
           </div>
@@ -252,13 +307,13 @@ export const ReservationsPage: React.FC = () => {
       )}
 
       {/* Cancel confirm */}
-      {cancelConfirmId && (
-        <Modal title="Cancel Reservation" onClose={() => setCancelConfirmId(null)} width={400}>
+      {cancelConfirm && (
+        <Modal title="Cancel Reservation" onClose={() => setCancelConfirm(null)} width={400}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>Are you sure you want to cancel reservation <strong style={{ color: 'var(--text-primary)' }}>{cancelConfirmId}</strong>? This action cannot be undone.</p>
+            <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>Are you sure you want to cancel reservation <strong style={{ color: 'var(--text-primary)' }}>{cancelConfirm.ref}</strong>? This action cannot be undone.</p>
             <div style={{ display: 'flex', gap: '0.6rem' }}>
-              <button onClick={() => handleCancel(cancelConfirmId)} style={btnStyle('#EF4444')}><Trash2 size={14} /> Yes, Cancel</button>
-              <button onClick={() => setCancelConfirmId(null)} style={btnStyle('var(--text-muted)')}>Go Back</button>
+              <button disabled={busyId === cancelConfirm.id} onClick={() => handleCancel(cancelConfirm.id)} style={btnStyle('#EF4444')}><Trash2 size={14} /> Yes, Cancel</button>
+              <button onClick={() => setCancelConfirm(null)} style={btnStyle('var(--text-muted)')}>Go Back</button>
             </div>
           </div>
         </Modal>
@@ -269,20 +324,20 @@ export const ReservationsPage: React.FC = () => {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────
 
-interface ActionBtnProps { icon: React.ReactNode; label: string; onClick: () => void; color: string; }
-const ActionBtn: React.FC<ActionBtnProps> = ({ icon, label, onClick, color }) => (
+interface ActionBtnProps { icon: React.ReactNode; label: string; onClick: () => void; color: string; disabled?: boolean; }
+const ActionBtn: React.FC<ActionBtnProps> = ({ icon, label, onClick, color, disabled }) => (
   <button
     title={label}
     aria-label={label}
+    disabled={disabled}
     onClick={onClick}
     style={{
       display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '0.3rem', borderRadius: 6, cursor: 'pointer',
+      padding: '0.3rem', borderRadius: 6, cursor: disabled ? 'wait' : 'pointer',
       color, border: `1px solid ${color}28`,
       backgroundColor: `${color}10`, transition: 'all 0.12s',
+      opacity: disabled ? 0.5 : 1,
     }}
-    onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${color}22`; }}
-    onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = `${color}10`; }}
   >
     {icon}
   </button>

@@ -40,8 +40,14 @@ export function formatINR(amount: number): string {
   }).format(amount);
 }
 
-export function displayDate(isoDate: string): string {
-  const d = new Date(isoDate + 'T00:00:00');
+export function displayDate(dateStr: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return dateStr;
+  }
+  const d = new Date(dateStr + 'T00:00:00');
+  if (isNaN(d.getTime())) {
+    return dateStr;
+  }
   const today = new Date();
   const tomorrow = new Date(today);
   tomorrow.setDate(today.getDate() + 1);

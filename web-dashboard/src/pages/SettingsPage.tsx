@@ -35,7 +35,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, onSignOut }) =
   };
 
   const handleSavePreferences = () => {
-    showToast('Preferences saved successfully.');
+    showToast('Dashboard display preferences updated for this session.');
   };
 
   return (
@@ -100,7 +100,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, onSignOut }) =
               {user.email} · <span style={{ textTransform: 'capitalize' }}>{user.role}</span>
             </div>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-              Associated Restaurant: <strong style={{ color: 'var(--text-primary)' }}>{state.profile.name}</strong> ({state.profile.id})
+              Associated Restaurant: <strong style={{ color: 'var(--text-primary)' }}>{state.profile?.name ?? 'None selected'}</strong>
+              {state.profile?.id ? ` (${state.profile.id})` : ''}
             </div>
           </div>
 
@@ -305,7 +306,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, onSignOut }) =
           />
         </label>
 
-        <div style={{ marginTop: '1.25rem', display: 'flex', justifyContent: 'flex-end' }}>
+        <div style={{ marginTop: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+            Note: Alert and operational rule toggles are stored as local browser UI preferences.
+          </span>
           <button
             onClick={handleSavePreferences}
             style={{

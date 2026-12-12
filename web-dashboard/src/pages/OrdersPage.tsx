@@ -26,21 +26,23 @@ export const OrdersPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState<OrderStatus | 'all'>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const [cancelConfirmId, setCancelConfirmId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [cancelConfirm, setCancelConfirm] = useState<{ id: string; ref: string } | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
 
   const selectedOrder = selectedOrderId
     ? state.orders.find((o) => o.id === selectedOrderId) ?? null
     : null;
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3000);
+  const showToast = (text: string, isError = false) => {
+    setToast({ text, isError });
+    setTimeout(() => setToast(null), 3500);
   };
 
   const filtered = state.orders.filter((o) => {
     const q = search.toLowerCase();
     const matchSearch =
+      o.orderRef.toLowerCase().includes(q) ||
       o.id.toLowerCase().includes(q) ||
       o.customerName.toLowerCase().includes(q) ||
       (o.reservationId && o.reservationId.toLowerCase().includes(q)) ||
@@ -49,20 +51,34 @@ export const OrdersPage: React.FC = () => {
     return matchSearch && matchStatus;
   });
 
-  const handleAdvance = (id: string) => {
+  const handleAdvance = async (id: string) => {
     const order = state.orders.find((o) => o.id === id);
-    advanceOrderStatus(id);
-    if (order) {
-      const nextInfo = NEXT_STATUS_MAP[order.status];
-      showToast(nextInfo ? `Order ${id} advanced to ${nextInfo.next}.` : `Order status updated.`);
+    setBusyId(id);
+    try {
+      await advanceOrderStatus(id);
+      if (order) {
+        const nextInfo = NEXT_STATUS_MAP[order.status];
+        showToast(nextInfo ? `Order ${order.orderRef} advanced to ${nextInfo.next}.` : `Order status updated.`);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update order status.', true);
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const handleCancel = (id: string) => {
-    cancelOrder(id);
-    setCancelConfirmId(null);
-    setSelectedOrderId(null);
-    showToast(`Order ${id} cancelled.`);
+  const handleCancel = async (id: string, ref: string) => {
+    setBusyId(id);
+    try {
+      await cancelOrder(id);
+      setCancelConfirm(null);
+      setSelectedOrderId(null);
+      showToast(`Order ${ref} cancelled.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to cancel order.', true);
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -77,14 +93,14 @@ export const OrdersPage: React.FC = () => {
             zIndex: 999,
             padding: '0.75rem 1.25rem',
             borderRadius: 10,
-            backgroundColor: '#10B981',
+            backgroundColor: toast.isError ? '#EF4444' : '#10B981',
             color: '#fff',
             fontSize: '0.85rem',
             fontWeight: 600,
             boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
           }}
         >
-          {toast}
+          {toast.text}
         </div>
       )}
 
@@ -210,7 +226,9 @@ export const OrdersPage: React.FC = () => {
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={8} style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                    No food orders match your search criteria.
+                    {state.orders.length === 0
+                      ? 'No food pre-orders yet. Pre-orders linked to mobile bookings will appear here.'
+                      : 'No food orders match your search criteria.'}
                   </td>
                 </tr>
               ) : (
@@ -230,7 +248,7 @@ export const OrdersPage: React.FC = () => {
                       }}
                     >
                       <td style={{ padding: '0.75rem 1rem', fontWeight: 700, color: '#10B981', whiteSpace: 'nowrap' }}>
-                        {o.id}
+                        {o.orderRef}
                       </td>
                       <td style={{ padding: '0.75rem 1rem', fontWeight: 600, whiteSpace: 'nowrap' }}>
                         {o.customerName}
@@ -282,6 +300,7 @@ export const OrdersPage: React.FC = () => {
                           {nextAction && (
                             <button
                               title={nextAction.label}
+                              disabled={busyId === o.id}
                               onClick={() => handleAdvance(o.id)}
                               style={{
                                 display: 'inline-flex',
@@ -294,19 +313,21 @@ export const OrdersPage: React.FC = () => {
                                 color: nextAction.color,
                                 border: `1px solid ${nextAction.color}35`,
                                 backgroundColor: `${nextAction.color}15`,
-                                cursor: 'pointer',
+                                cursor: busyId === o.id ? 'not-allowed' : 'pointer',
+                                opacity: busyId === o.id ? 0.6 : 1,
                                 whiteSpace: 'nowrap',
                               }}
                             >
                               {nextAction.icon}
-                              <span>{nextAction.label}</span>
+                              <span>{busyId === o.id ? 'Updating...' : nextAction.label}</span>
                             </button>
                           )}
 
                           {o.status !== 'completed' && o.status !== 'cancelled' && (
                             <button
                               title="Cancel Order"
-                              onClick={() => setCancelConfirmId(o.id)}
+                              disabled={busyId === o.id}
+                              onClick={() => setCancelConfirm({ id: o.id, ref: o.orderRef })}
                               style={{
                                 display: 'flex',
                                 alignItems: 'center',
@@ -316,7 +337,8 @@ export const OrdersPage: React.FC = () => {
                                 color: '#EF4444',
                                 border: '1px solid rgba(239,68,68,0.25)',
                                 backgroundColor: 'rgba(239,68,68,0.1)',
-                                cursor: 'pointer',
+                                cursor: busyId === o.id ? 'not-allowed' : 'pointer',
+                                opacity: busyId === o.id ? 0.6 : 1,
                               }}
                             >
                               <XCircle size={13} />
@@ -335,7 +357,7 @@ export const OrdersPage: React.FC = () => {
 
       {/* Order Detail Modal */}
       {selectedOrder && (
-        <Modal title={`Food Order ${selectedOrder.id}`} onClose={() => setSelectedOrderId(null)} width={560}>
+        <Modal title={`Food Order ${selectedOrder.orderRef}`} onClose={() => setSelectedOrderId(null)} width={560}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
@@ -402,6 +424,7 @@ export const OrdersPage: React.FC = () => {
             <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'flex-end', paddingTop: '0.5rem' }}>
               {NEXT_STATUS_MAP[selectedOrder.status] && (
                 <button
+                  disabled={busyId === selectedOrder.id}
                   onClick={() => {
                     handleAdvance(selectedOrder.id);
                   }}
@@ -411,7 +434,8 @@ export const OrdersPage: React.FC = () => {
                     gap: '0.4rem',
                     padding: '0.6rem 1.25rem',
                     borderRadius: 8,
-                    cursor: 'pointer',
+                    cursor: busyId === selectedOrder.id ? 'not-allowed' : 'pointer',
+                    opacity: busyId === selectedOrder.id ? 0.6 : 1,
                     fontSize: '0.85rem',
                     fontWeight: 700,
                     backgroundColor: 'var(--brand-orange)',
@@ -420,14 +444,15 @@ export const OrdersPage: React.FC = () => {
                   }}
                 >
                   <ArrowRight size={15} />
-                  {NEXT_STATUS_MAP[selectedOrder.status]?.label}
+                  {busyId === selectedOrder.id ? 'Updating...' : NEXT_STATUS_MAP[selectedOrder.status]?.label}
                 </button>
               )}
 
               {selectedOrder.status !== 'completed' && selectedOrder.status !== 'cancelled' && (
                 <button
+                  disabled={busyId === selectedOrder.id}
                   onClick={() => {
-                    setCancelConfirmId(selectedOrder.id);
+                    setCancelConfirm({ id: selectedOrder.id, ref: selectedOrder.orderRef });
                   }}
                   style={{
                     display: 'inline-flex',
@@ -435,7 +460,8 @@ export const OrdersPage: React.FC = () => {
                     gap: '0.4rem',
                     padding: '0.6rem 1rem',
                     borderRadius: 8,
-                    cursor: 'pointer',
+                    cursor: busyId === selectedOrder.id ? 'not-allowed' : 'pointer',
+                    opacity: busyId === selectedOrder.id ? 0.6 : 1,
                     fontSize: '0.85rem',
                     fontWeight: 700,
                     backgroundColor: 'rgba(239,68,68,0.12)',
@@ -452,15 +478,15 @@ export const OrdersPage: React.FC = () => {
       )}
 
       {/* Cancel Confirmation Modal */}
-      {cancelConfirmId && (
-        <Modal title="Cancel Food Order" onClose={() => setCancelConfirmId(null)} width={400}>
+      {cancelConfirm && (
+        <Modal title="Cancel Food Order" onClose={() => setCancelConfirm(null)} width={400}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              Are you sure you want to cancel order <strong style={{ color: 'var(--text-primary)' }}>{cancelConfirmId}</strong>? This action will mark the order as cancelled.
+              Are you sure you want to cancel order <strong style={{ color: 'var(--text-primary)' }}>{cancelConfirm.ref}</strong>? This action will mark the order as cancelled.
             </p>
             <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'flex-end' }}>
               <button
-                onClick={() => setCancelConfirmId(null)}
+                onClick={() => setCancelConfirm(null)}
                 style={{
                   padding: '0.55rem 1rem',
                   borderRadius: 8,
@@ -475,7 +501,8 @@ export const OrdersPage: React.FC = () => {
                 Go Back
               </button>
               <button
-                onClick={() => handleCancel(cancelConfirmId)}
+                disabled={busyId === cancelConfirm.id}
+                onClick={() => handleCancel(cancelConfirm.id, cancelConfirm.ref)}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -486,10 +513,11 @@ export const OrdersPage: React.FC = () => {
                   fontWeight: 700,
                   color: '#fff',
                   backgroundColor: '#EF4444',
-                  cursor: 'pointer',
+                  cursor: busyId === cancelConfirm.id ? 'not-allowed' : 'pointer',
+                  opacity: busyId === cancelConfirm.id ? 0.6 : 1,
                 }}
               >
-                <XCircle size={14} /> Yes, Cancel Order
+                <XCircle size={14} /> {busyId === cancelConfirm.id ? 'Cancelling...' : 'Yes, Cancel Order'}
               </button>
             </div>
           </div>

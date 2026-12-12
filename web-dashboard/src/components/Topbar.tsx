@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, ChevronDown, LogOut, Menu, User } from 'lucide-react';
+import { Bell, ChevronDown, LogOut, Menu, RefreshCw, User } from 'lucide-react';
 import type { NavPage, OwnerUser } from '../types';
 import { useDashboard } from '../store/DashboardContext';
 import { formatRelativeTime } from '../utils/formatters';
@@ -30,7 +30,8 @@ export const Topbar: React.FC<TopbarProps> = ({
   isMobile = false,
   onOpenMobileMenu,
 }) => {
-  const { state, unreadCount, markAllNotificationsRead } = useDashboard();
+  const { state, unreadCount, markAllNotificationsRead, refreshData, refreshing } =
+    useDashboard();
   const [showNotifs, setShowNotifs] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
 
@@ -91,12 +92,43 @@ export const Topbar: React.FC<TopbarProps> = ({
             {PAGE_LABELS[currentPage]}
           </h1>
           <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.05rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {state.profile.name}
+            {state.profile?.name || 'Partner Portal'}
           </p>
         </div>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', position: 'relative' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', position: 'relative' }}>
+        {/* Live Sync Refresh */}
+        <button
+          id="topbar-refresh"
+          type="button"
+          onClick={() => refreshData()}
+          disabled={refreshing}
+          title="Refresh live data from server"
+          aria-label="Refresh live data"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.35rem',
+            padding: '0.45rem 0.7rem',
+            borderRadius: 8,
+            border: '1px solid var(--border-color)',
+            backgroundColor: 'var(--bg-card)',
+            color: 'var(--text-secondary)',
+            fontSize: '0.76rem',
+            fontWeight: 600,
+            cursor: refreshing ? 'wait' : 'pointer',
+          }}
+        >
+          <RefreshCw
+            size={14}
+            style={{
+              animation: refreshing ? 'spin 1s linear infinite' : undefined,
+            }}
+          />
+          {!isMobile && <span>{refreshing ? 'Syncing…' : 'Refresh'}</span>}
+        </button>
+
         {/* Notifications */}
         <div style={{ position: 'relative' }}>
           <button
@@ -140,20 +172,26 @@ export const Topbar: React.FC<TopbarProps> = ({
               }}>
                 <div style={{ padding: '0.85rem 1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>Notifications</span>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Recent</span>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Live Alerts</span>
                 </div>
                 <div style={{ maxHeight: 320, overflowY: 'auto' }}>
-                  {state.notifications.map((n) => (
-                    <div key={n.id} style={{
-                      padding: '0.75rem 1rem',
-                      borderBottom: '1px solid var(--border-color)',
-                      backgroundColor: n.read ? 'transparent' : 'rgba(238,108,77,0.04)',
-                    }}>
-                      <div style={{ fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>{n.title}</div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: 1.4, marginBottom: '0.3rem' }}>{n.message}</div>
-                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{formatRelativeTime(n.time)}</div>
+                  {state.notifications.length === 0 ? (
+                    <div style={{ padding: '1.5rem', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      No pending notifications
                     </div>
-                  ))}
+                  ) : (
+                    state.notifications.map((n) => (
+                      <div key={n.id} style={{
+                        padding: '0.75rem 1rem',
+                        borderBottom: '1px solid var(--border-color)',
+                        backgroundColor: n.read ? 'transparent' : 'rgba(238,108,77,0.04)',
+                      }}>
+                        <div style={{ fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>{n.title}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: 1.4, marginBottom: '0.3rem' }}>{n.message}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{formatRelativeTime(n.time)}</div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             </>
@@ -186,7 +224,7 @@ export const Topbar: React.FC<TopbarProps> = ({
             </div>
             <div style={{ textAlign: 'left' }}>
               <div style={{ fontSize: '0.78rem', fontWeight: 700, lineHeight: 1.2 }}>{user.name.split(' ')[0]}</div>
-              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>Owner</div>
+              <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>{user.role}</div>
             </div>
             <ChevronDown size={13} style={{ color: 'var(--text-muted)', marginLeft: '0.15rem' }} />
           </button>
@@ -244,6 +282,13 @@ export const Topbar: React.FC<TopbarProps> = ({
           )}
         </div>
       </div>
+
+      <style>{`
+        @keyframes spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+      `}</style>
     </header>
   );
 };

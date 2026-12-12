@@ -1,13 +1,17 @@
 import React, { useState } from 'react';
-import { UtensilsCrossed, Eye, EyeOff, LogIn, AlertCircle, ShieldAlert } from 'lucide-react';
-import { DEMO_CREDENTIALS, DEMO_OWNER } from '../data/demoData';
+import { UtensilsCrossed, Eye, EyeOff, LogIn, AlertCircle, Info, UserPlus } from 'lucide-react';
+import { loginOwner } from '../services/authService';
 import type { OwnerUser } from '../types';
 
 interface LoginPageProps {
   onLogin: (user: OwnerUser) => void;
+  onSwitchToRegister: () => void;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({
+  onLogin,
+  onSwitchToRegister,
+}) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -20,26 +24,25 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
 
     if (!email.trim()) { setError('Email is required.'); return; }
     if (!password) { setError('Password is required.'); return; }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setError('Please enter a valid email address.'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Please enter a valid email address.');
+      return;
+    }
 
     setLoading(true);
-    // Simulate brief async validation (demo only)
-    await new Promise((r) => setTimeout(r, 600));
-    setLoading(false);
-
-    if (
-      email.trim().toLowerCase() === DEMO_CREDENTIALS.email &&
-      password === DEMO_CREDENTIALS.password
-    ) {
-      onLogin(DEMO_OWNER);
-    } else {
-      setError('Invalid credentials. Please use the credentials shown below.');
+    try {
+      const user = await loginOwner(email, password);
+      onLogin(user);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not sign in.');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const fillDemo = () => {
-    setEmail(DEMO_CREDENTIALS.email);
-    setPassword(DEMO_CREDENTIALS.password);
+  const fillSeededAccount = () => {
+    setEmail('owner@dinego.demo');
+    setPassword('DineGoDemo123!');
     setError('');
   };
 
@@ -62,9 +65,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
         pointerEvents: 'none',
       }} />
 
-      <div style={{ width: '100%', maxWidth: 420, position: 'relative', zIndex: 1 }}>
+      <div style={{ width: '100%', maxWidth: 430, position: 'relative', zIndex: 1 }}>
         {/* Logo */}
-        <div style={{ textAlign: 'center', marginBottom: '2.5rem' }}>
+        <div style={{ textAlign: 'center', marginBottom: '2.25rem' }}>
           <div style={{
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             backgroundColor: 'var(--brand-orange)',
@@ -81,7 +84,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             Dine<span style={{ color: 'var(--brand-orange)' }}>Go</span>
           </h1>
           <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-            Restaurant Partner Portal
+            Restaurant & Cafe Partner Portal
           </p>
         </div>
 
@@ -97,7 +100,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             Sign in to your account
           </h2>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1.75rem' }}>
-            Manage your restaurant's reservations, orders, and menu.
+            Manage your restaurant or cafe reservations, pre-orders, and menu.
           </p>
 
           <form onSubmit={handleSubmit} noValidate>
@@ -112,7 +115,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder={DEMO_CREDENTIALS.email}
+                placeholder="owner@dinego.demo"
                 style={{
                   width: '100%', padding: '0.65rem 0.9rem',
                   borderRadius: 10,
@@ -179,7 +182,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 color: '#EF4444', fontSize: '0.83rem', marginBottom: '1rem',
               }}>
                 <AlertCircle size={14} style={{ flexShrink: 0 }} />
-                {error}
+                <span>{error}</span>
               </div>
             )}
 
@@ -198,62 +201,69 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 transition: 'opacity 0.15s, transform 0.1s',
                 boxShadow: '0 4px 16px rgba(238,108,77,0.3)',
               }}
-              onMouseEnter={(e) => { if (!loading) e.currentTarget.style.opacity = '0.9'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.opacity = '1'; }}
             >
-              {loading ? (
-                <span style={{ display: 'inline-flex', gap: 4 }}>
-                  <span style={{ animation: 'dotBounce 1.2s 0s ease-in-out infinite', display: 'inline-block', width: 6, height: 6, borderRadius: '50%', backgroundColor: '#fff' }} />
-                  <span style={{ animation: 'dotBounce 1.2s 0.2s ease-in-out infinite', display: 'inline-block', width: 6, height: 6, borderRadius: '50%', backgroundColor: '#fff' }} />
-                  <span style={{ animation: 'dotBounce 1.2s 0.4s ease-in-out infinite', display: 'inline-block', width: 6, height: 6, borderRadius: '50%', backgroundColor: '#fff' }} />
-                </span>
-              ) : (
-                <><LogIn size={16} /> Sign In</>
-              )}
+              {loading ? 'Signing in…' : <><LogIn size={16} /> Sign In</>}
             </button>
           </form>
+
+          {/* Partner Onboarding CTA */}
+          <div style={{
+            marginTop: '1.5rem',
+            paddingTop: '1.25rem',
+            borderTop: '1px solid var(--border-color)',
+            textAlign: 'center',
+          }}>
+            <button
+              type="button"
+              id="btn-go-register-owner"
+              onClick={onSwitchToRegister}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                color: 'var(--brand-orange)',
+                fontSize: '0.84rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <UserPlus size={15} />
+              New partner? Register your restaurant or cafe
+            </button>
+          </div>
         </div>
 
-        {/* Demo credentials card */}
+        {/* Seeded account helper */}
         <div style={{
           marginTop: '1.25rem',
-          backgroundColor: 'rgba(245,166,35,0.07)',
-          border: '1px solid rgba(245,166,35,0.25)',
-          borderRadius: 12, padding: '1rem 1.25rem',
+          backgroundColor: 'rgba(123,208,255,0.06)',
+          border: '1px solid rgba(123,208,255,0.22)',
+          borderRadius: 12, padding: '0.9rem 1.15rem',
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
-            <ShieldAlert size={15} color="var(--brand-gold)" />
-            <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--brand-gold)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-              Partner Portal Access Credentials
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem' }}>
+            <Info size={14} color="#7BD0FF" />
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#7BD0FF', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Seeded Partner Account (FastAPI + PostgreSQL)
             </span>
           </div>
-          <div style={{ fontFamily: 'monospace', fontSize: '0.82rem', color: 'var(--text-primary)', marginBottom: '0.75rem', lineHeight: 1.8 }}>
-            <div><span style={{ color: 'var(--text-muted)' }}>Email:</span> {DEMO_CREDENTIALS.email}</div>
-            <div><span style={{ color: 'var(--text-muted)' }}>Password:</span> {DEMO_CREDENTIALS.password}</div>
+          <div style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.6rem', lineHeight: 1.7 }}>
+            <div>Email: owner@dinego.demo</div>
+            <div>Password: DineGoDemo123!</div>
           </div>
           <button
             type="button"
-            onClick={fillDemo}
+            onClick={fillSeededAccount}
             style={{
-              fontSize: '0.8rem', fontWeight: 600, color: 'var(--brand-gold)',
-              padding: '0.35rem 0.8rem', borderRadius: 6,
-              backgroundColor: 'rgba(245,166,35,0.12)', border: '1px solid rgba(245,166,35,0.3)',
-              cursor: 'pointer', transition: 'background 0.15s',
+              fontSize: '0.78rem', fontWeight: 600, color: '#7BD0FF',
+              padding: '0.32rem 0.75rem', borderRadius: 6,
+              backgroundColor: 'rgba(123,208,255,0.12)', border: '1px solid rgba(123,208,255,0.28)',
+              cursor: 'pointer',
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'rgba(245,166,35,0.2)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'rgba(245,166,35,0.12)'; }}
           >
-            Fill demo credentials
+            Fill seeded owner credentials
           </button>
         </div>
       </div>
-
-      <style>{`
-        @keyframes dotBounce {
-          0%, 100% { transform: translateY(0); }
-          50% { transform: translateY(-4px); }
-        }
-      `}</style>
     </div>
   );
 };

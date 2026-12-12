@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import type { NavPage, OwnerUser } from './types';
 import { DashboardProvider, useDashboard } from './store/DashboardContext';
-import { DEMO_OWNER } from './data/demoData';
+import { onUnauthorized } from './services/apiClient';
+import { logoutOwner, restoreOwnerSession } from './services/authService';
 import { LoginPage } from './pages/LoginPage';
+import { RegisterOwnerPage } from './pages/RegisterOwnerPage';
 import { Sidebar } from './components/Sidebar';
 import { Topbar } from './components/Topbar';
 import { OverviewPage } from './pages/OverviewPage';
@@ -21,7 +23,7 @@ const DashboardContent: React.FC<{ user: OwnerUser; onSignOut: () => void }> = (
     typeof window !== 'undefined' ? window.innerWidth <= 768 : false
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const { state } = useDashboard();
+  const { state, loading, error, clearError, selectRestaurant, refreshData } = useDashboard();
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -46,19 +48,20 @@ const DashboardContent: React.FC<{ user: OwnerUser; onSignOut: () => void }> = (
         fontFamily: 'var(--font-family)',
       }}
     >
-      {/* Persistent Sidebar (or slide-over drawer on <=768px) */}
       <Sidebar
         current={currentPage}
         onNavigate={setCurrentPage}
         onSignOut={onSignOut}
-        restaurantName={state.profile.name}
-        isOpen={state.profile.isOpen}
+        restaurants={state.restaurants}
+        selectedRestaurantId={state.selectedRestaurantId}
+        onSelectRestaurant={selectRestaurant}
+        restaurantName={state.profile?.name || 'Partner Portal'}
+        isOpen={state.profile?.isOpen ?? true}
         isMobile={isMobile}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
       />
 
-      {/* Main Content Area */}
       <div
         style={{
           flex: 1,
@@ -87,12 +90,63 @@ const DashboardContent: React.FC<{ user: OwnerUser; onSignOut: () => void }> = (
             margin: '0 auto',
           }}
         >
-          {currentPage === 'overview' && <OverviewPage onNavigate={setCurrentPage} />}
-          {currentPage === 'reservations' && <ReservationsPage />}
-          {currentPage === 'orders' && <OrdersPage />}
-          {currentPage === 'menu' && <MenuPage />}
-          {currentPage === 'profile' && <ProfilePage />}
-          {currentPage === 'settings' && <SettingsPage user={user} onSignOut={onSignOut} />}
+          {error && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+                padding: '0.75rem 1rem',
+                marginBottom: '1.25rem',
+                borderRadius: 10,
+                backgroundColor: 'rgba(239,68,68,0.1)',
+                border: '1px solid rgba(239,68,68,0.3)',
+                color: '#EF4444',
+                fontSize: '0.84rem',
+              }}
+            >
+              <span>{error}</span>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={() => refreshData()}
+                  style={{ color: '#EF4444', fontWeight: 700, fontSize: '0.8rem' }}
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={clearError}
+                  style={{ color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.8rem' }}
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+
+          {loading && !state.profile ? (
+            <div
+              style={{
+                padding: '4rem 1rem',
+                textAlign: 'center',
+                color: 'var(--text-secondary)',
+                fontSize: '0.9rem',
+              }}
+            >
+              Loading your restaurant data…
+            </div>
+          ) : (
+            <>
+              {currentPage === 'overview' && <OverviewPage onNavigate={setCurrentPage} />}
+              {currentPage === 'reservations' && <ReservationsPage />}
+              {currentPage === 'orders' && <OrdersPage />}
+              {currentPage === 'menu' && <MenuPage />}
+              {currentPage === 'profile' && <ProfilePage />}
+              {currentPage === 'settings' && <SettingsPage user={user} onSignOut={onSignOut} />}
+            </>
+          )}
         </main>
       </div>
     </div>
@@ -100,48 +154,75 @@ const DashboardContent: React.FC<{ user: OwnerUser; onSignOut: () => void }> = (
 };
 
 export function App() {
-  const [user, setUser] = useState<OwnerUser | null>(() => {
-    try {
-      const stored = sessionStorage.getItem('dinego_demo_owner');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        return {
-          ...parsed,
-          name: DEMO_OWNER.name,
-          email: DEMO_OWNER.email,
-          avatarInitials: DEMO_OWNER.avatarInitials,
-        };
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  });
+  const [user, setUser] = useState<OwnerUser | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [authView, setAuthView] = useState<'login' | 'register'>('login');
 
-  const handleLogin = (u: OwnerUser) => {
-    setUser(u);
-    try {
-      sessionStorage.setItem('dinego_demo_owner', JSON.stringify(u));
-    } catch {
-      // Ignore storage errors in restricted contexts
-    }
-  };
+  useEffect(() => {
+    const unsubscribe = onUnauthorized(() => {
+      setUser(null);
+    });
+    return unsubscribe;
+  }, []);
 
-  const handleSignOut = () => {
+  useEffect(() => {
+    let active = true;
+    restoreOwnerSession()
+      .then((restored) => {
+        if (active) setUser(restored);
+      })
+      .finally(() => {
+        if (active) setCheckingSession(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSignOut = async () => {
     setUser(null);
-    try {
-      sessionStorage.removeItem('dinego_demo_owner');
-    } catch {
-      // Ignore
-    }
+    setAuthView('login');
+    await logoutOwner();
   };
+
+  if (checkingSession) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          backgroundColor: 'var(--bg-primary)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'var(--text-secondary)',
+          fontFamily: 'var(--font-family)',
+          fontSize: '0.92rem',
+        }}
+      >
+        Verifying partner session…
+      </div>
+    );
+  }
 
   if (!user) {
-    return <LoginPage onLogin={handleLogin} />;
+    if (authView === 'register') {
+      return (
+        <RegisterOwnerPage
+          onRegistered={(u) => setUser(u)}
+          onBackToLogin={() => setAuthView('login')}
+        />
+      );
+    }
+    return (
+      <LoginPage
+        onLogin={(u) => setUser(u)}
+        onSwitchToRegister={() => setAuthView('register')}
+      />
+    );
   }
 
   return (
-    <DashboardProvider>
+    <DashboardProvider ownerUser={user}>
       <DashboardContent user={user} onSignOut={handleSignOut} />
     </DashboardProvider>
   );

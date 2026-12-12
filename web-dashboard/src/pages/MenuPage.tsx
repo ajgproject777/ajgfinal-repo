@@ -18,8 +18,9 @@ const CATEGORIES: MenuCategory[] = [
 interface FormState {
   name: string;
   description: string;
-  category: MenuCategory;
+  category: string;
   price: string;
+  prepTimeMinutes: string;
   isVeg: boolean;
   isAvailable: boolean;
 }
@@ -29,6 +30,7 @@ const initialFormState: FormState = {
   description: '',
   category: 'Main Course',
   price: '',
+  prepTimeMinutes: '15',
   isVeg: false,
   isAvailable: true,
 };
@@ -36,17 +38,19 @@ const initialFormState: FormState = {
 export const MenuPage: React.FC = () => {
   const { state, addMenuItem, updateMenuItem, deleteMenuItem, toggleMenuItemAvailability } = useDashboard();
   const [search, setSearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<MenuCategory | 'all'>('all');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
   const [formState, setFormState] = useState<FormState>(initialFormState);
   const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3000);
+  const showToast = (text: string, isError = false) => {
+    setToast({ text, isError });
+    setTimeout(() => setToast(null), 3500);
   };
 
   const filteredItems = state.menuItems.filter((item) => {
@@ -71,6 +75,7 @@ export const MenuPage: React.FC = () => {
       description: item.description,
       category: item.category,
       price: String(item.price),
+      prepTimeMinutes: String(item.prepTimeMinutes || 15),
       isVeg: item.isVeg,
       isAvailable: item.isAvailable,
     });
@@ -78,7 +83,7 @@ export const MenuPage: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
 
@@ -91,37 +96,68 @@ export const MenuPage: React.FC = () => {
       setFormError('Please enter a valid positive price in INR.');
       return;
     }
-
-    if (editingItem) {
-      updateMenuItem(editingItem.id, {
-        name: formState.name.trim(),
-        description: formState.description.trim(),
-        category: formState.category,
-        price: numPrice,
-        isVeg: formState.isVeg,
-        isAvailable: formState.isAvailable,
-      });
-      showToast(`Updated "${formState.name.trim()}"`);
-    } else {
-      addMenuItem({
-        name: formState.name.trim(),
-        description: formState.description.trim(),
-        category: formState.category,
-        price: numPrice,
-        isVeg: formState.isVeg,
-        isAvailable: formState.isAvailable,
-      });
-      showToast(`Added "${formState.name.trim()}" to menu`);
+    const prepMinutes = Number(formState.prepTimeMinutes);
+    if (isNaN(prepMinutes) || prepMinutes < 1 || prepMinutes > 180) {
+      setFormError('Preparation time must be between 1 and 180 minutes.');
+      return;
     }
 
-    setIsModalOpen(false);
+    setSaving(true);
+    try {
+      if (editingItem) {
+        await updateMenuItem(editingItem.id, {
+          name: formState.name.trim(),
+          description: formState.description.trim(),
+          category: formState.category,
+          price: Math.round(numPrice),
+          prepTimeMinutes: Math.round(prepMinutes),
+          isVeg: formState.isVeg,
+          isAvailable: formState.isAvailable,
+        });
+        showToast(`Updated "${formState.name.trim()}"`);
+      } else {
+        await addMenuItem({
+          name: formState.name.trim(),
+          description: formState.description.trim(),
+          category: formState.category,
+          price: Math.round(numPrice),
+          prepTimeMinutes: Math.round(prepMinutes),
+          isVeg: formState.isVeg,
+          isAvailable: formState.isAvailable,
+        });
+        showToast(`Added "${formState.name.trim()}" to menu`);
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Failed to save menu item.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     const item = state.menuItems.find((m) => m.id === id);
-    deleteMenuItem(id);
-    setDeleteConfirmId(null);
-    showToast(item ? `Deleted "${item.name}"` : 'Menu item deleted');
+    setBusyId(id);
+    try {
+      await deleteMenuItem(id);
+      setDeleteConfirmId(null);
+      showToast(item ? `Deleted "${item.name}"` : 'Menu item deleted');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete menu item.', true);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleAvailability = async (id: string) => {
+    setBusyId(id);
+    try {
+      await toggleMenuItemAvailability(id);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update availability.', true);
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -136,14 +172,14 @@ export const MenuPage: React.FC = () => {
             zIndex: 999,
             padding: '0.75rem 1.25rem',
             borderRadius: 10,
-            backgroundColor: '#10B981',
+            backgroundColor: toast.isError ? '#EF4444' : '#10B981',
             color: '#fff',
             fontSize: '0.85rem',
             fontWeight: 600,
             boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
           }}
         >
-          {toast}
+          {toast.text}
         </div>
       )}
 
@@ -152,7 +188,7 @@ export const MenuPage: React.FC = () => {
         <div>
           <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Menu Catalog</h2>
           <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
-            Manage roadside pre-order dishes, prices, and instant item availability.
+            Manage pre-order dishes, prices, and instant item availability.
           </p>
         </div>
         <button
@@ -276,7 +312,9 @@ export const MenuPage: React.FC = () => {
               fontSize: '0.85rem',
             }}
           >
-            No menu items found matching the selected category and search filter.
+            {state.menuItems.length === 0
+              ? 'No menu items added yet. Click "Add Dish" to publish your first menu item.'
+              : 'No menu items found matching the selected category and search filter.'}
           </div>
         ) : (
           filteredItems.map((item) => (
@@ -382,7 +420,8 @@ export const MenuPage: React.FC = () => {
                 </div>
 
                 <button
-                  onClick={() => toggleMenuItemAvailability(item.id)}
+                  disabled={busyId === item.id}
+                  onClick={() => handleToggleAvailability(item.id)}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -391,7 +430,8 @@ export const MenuPage: React.FC = () => {
                     borderRadius: 20,
                     fontSize: '0.75rem',
                     fontWeight: 700,
-                    cursor: 'pointer',
+                    cursor: busyId === item.id ? 'not-allowed' : 'pointer',
+                    opacity: busyId === item.id ? 0.6 : 1,
                     backgroundColor: item.isAvailable ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.12)',
                     color: item.isAvailable ? '#10B981' : '#EF4444',
                     border: `1px solid ${item.isAvailable ? 'rgba(16,185,129,0.28)' : 'rgba(239,68,68,0.28)'}`,
@@ -493,7 +533,7 @@ export const MenuPage: React.FC = () => {
                 <select
                   id="menu-form-category"
                   value={formState.category}
-                  onChange={(e) => setFormState({ ...formState, category: e.target.value as MenuCategory })}
+                  onChange={(e) => setFormState({ ...formState, category: e.target.value })}
                   style={{
                     width: '100%',
                     padding: '0.6rem 0.85rem',
@@ -506,7 +546,7 @@ export const MenuPage: React.FC = () => {
                     cursor: 'pointer',
                   }}
                 >
-                  {CATEGORIES.map((c) => (
+                  {Array.from(new Set([...CATEGORIES, formState.category])).map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
@@ -538,6 +578,32 @@ export const MenuPage: React.FC = () => {
                   }}
                 />
               </div>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.35rem' }}>
+                Preparation Time (minutes)
+              </label>
+              <input
+                id="menu-form-prep-time"
+                type="number"
+                min="1"
+                max="180"
+                step="1"
+                value={formState.prepTimeMinutes}
+                onChange={(e) => setFormState({ ...formState, prepTimeMinutes: e.target.value })}
+                placeholder="15"
+                style={{
+                  width: '100%',
+                  padding: '0.6rem 0.85rem',
+                  borderRadius: 8,
+                  border: '1px solid var(--border-color)',
+                  backgroundColor: 'var(--bg-card)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.85rem',
+                  outline: 'none',
+                }}
+              />
             </div>
 
             {/* Toggles: Veg & Available */}
@@ -584,6 +650,7 @@ export const MenuPage: React.FC = () => {
               <button
                 type="submit"
                 id="menu-form-submit"
+                disabled={saving}
                 style={{
                   padding: '0.6rem 1.25rem',
                   borderRadius: 8,
@@ -591,11 +658,12 @@ export const MenuPage: React.FC = () => {
                   fontWeight: 700,
                   color: '#fff',
                   backgroundColor: 'var(--brand-orange)',
-                  cursor: 'pointer',
+                  cursor: saving ? 'not-allowed' : 'pointer',
+                  opacity: saving ? 0.65 : 1,
                   boxShadow: '0 4px 12px rgba(238,108,77,0.3)',
                 }}
               >
-                {editingItem ? 'Save Changes' : 'Add Dish'}
+                {saving ? 'Saving...' : editingItem ? 'Save Changes' : 'Add Dish'}
               </button>
             </div>
           </form>
@@ -626,6 +694,7 @@ export const MenuPage: React.FC = () => {
                 Cancel
               </button>
               <button
+                disabled={busyId === deleteConfirmId}
                 onClick={() => handleDelete(deleteConfirmId)}
                 style={{
                   display: 'inline-flex',
@@ -637,10 +706,11 @@ export const MenuPage: React.FC = () => {
                   fontWeight: 700,
                   color: '#fff',
                   backgroundColor: '#EF4444',
-                  cursor: 'pointer',
+                  cursor: busyId === deleteConfirmId ? 'not-allowed' : 'pointer',
+                  opacity: busyId === deleteConfirmId ? 0.65 : 1,
                 }}
               >
-                <Trash2 size={14} /> Yes, Delete
+                <Trash2 size={14} /> {busyId === deleteConfirmId ? 'Deleting...' : 'Yes, Delete'}
               </button>
             </div>
           </div>

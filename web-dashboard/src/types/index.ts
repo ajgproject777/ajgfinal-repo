@@ -27,9 +27,24 @@ export interface OwnerUser {
   id: string;
   name: string;
   email: string;
-  role: 'owner';
-  restaurantId: string;
+  phone?: string | null;
+  role: 'owner' | 'admin';
   avatarInitials: string;
+}
+
+// ─── Verification ──────────────────────────────────────────────────────────
+export interface VerificationRecord {
+  id: string;
+  restaurantId: string;
+  documentType: string;
+  documentUrl: string;
+  licenseNumber: string | null;
+  submittedNotes: string | null;
+  status: 'pending' | 'approved' | 'rejected' | string;
+  reviewedAt: string | null;
+  adminNotes: string | null;
+  rejectionReason: string | null;
+  createdAt: string;
 }
 
 // ─── Reservation ───────────────────────────────────────────────────────────
@@ -41,12 +56,15 @@ export type ReservationStatus =
   | 'rejected';
 
 export interface Reservation {
-  id: string;           // e.g. DG-2026-8942
+  id: string;           // UUID
+  bookingRef: string;   // e.g. DG-2026-8942
+  restaurantId: string;
+  restaurantName: string;
   customerName: string;
   customerEmail: string;
   customerPhone: string;
-  date: string;         // ISO date "2026-10-28"
-  time: string;         // "19:30"
+  date: string;
+  time: string;
   guests: number;
   notes: string;
   hasPreOrder: boolean;
@@ -71,7 +89,8 @@ export interface OrderItem {
 }
 
 export interface FoodOrder {
-  id: string;           // e.g. ORD-2026-1044
+  id: string;           // Booking UUID (for PATCH /order-status)
+  orderRef: string;     // Display ref e.g. DG-2026-8942
   reservationId: string | null;
   customerName: string;
   items: OrderItem[];
@@ -91,36 +110,45 @@ export type MenuCategory =
 
 export interface MenuItem {
   id: string;
+  restaurantId: string;
   name: string;
   description: string;
-  category: MenuCategory;
+  category: MenuCategory | string;
   price: number;
   isVeg: boolean;
   isAvailable: boolean;
+  prepTimeMinutes: number;
+  imageUri?: string | null;
 }
 
 // ─── Restaurant Profile ────────────────────────────────────────────────────
-export type VerificationStatus = 'verified' | 'pending' | 'rejected';
+export type VerificationStatus =
+  | 'verified'
+  | 'pending_verification'
+  | 'pending'
+  | 'rejected';
 
 export interface RestaurantProfile {
   id: string;
+  ownerId: string;
   name: string;
   ownerName: string;
+  tagline: string;
   description: string;
   address: string;
   city: string;
-  state: string;
-  pincode: string;
   email: string;
   phone: string;
+  cuisine: string;
   cuisineTypes: string[];
+  priceRange: '₹' | '₹₹' | '₹₹₹';
   openingHours: string;
-  closingHours: string;
   facilities: string[];
   verificationStatus: VerificationStatus;
   isOpen: boolean;
-  routeCorridor: string;
-  routeKmMark: number;
+  rating: number;
+  reviewsCount: number;
+  latestVerification: VerificationRecord | null;
 }
 
 // ─── Notification ──────────────────────────────────────────────────────────
@@ -135,10 +163,13 @@ export interface AppNotification {
 
 // ─── Dashboard state ───────────────────────────────────────────────────────
 export interface DashboardState {
+  restaurants: RestaurantProfile[];
+  selectedRestaurantId: string | null;
+  verifications: VerificationRecord[];
   reservations: Reservation[];
   orders: FoodOrder[];
   menuItems: MenuItem[];
-  profile: RestaurantProfile;
+  profile: RestaurantProfile | null;
   notifications: AppNotification[];
   recentActivity: ActivityEvent[];
 }
