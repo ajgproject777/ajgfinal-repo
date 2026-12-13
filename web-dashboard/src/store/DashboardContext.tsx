@@ -126,6 +126,7 @@ function normalizeVerificationStatus(status: string): VerificationStatus {
     status === 'verified' ||
     status === 'pending_verification' ||
     status === 'rejected' ||
+    status === 'suspended' ||
     status === 'pending'
   ) {
     return status;

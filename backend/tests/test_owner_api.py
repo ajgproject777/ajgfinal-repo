@@ -137,7 +137,9 @@ async def test_register_owner_creates_user_pending_restaurant_and_kyc_verificati
         assert payload["role"] == "owner"
 
         assert len([o for o in db.added if isinstance(o, User)]) == 1
-        assert len([o for o in db.added if isinstance(o, Restaurant)]) == 1
+        created_restaurants = [o for o in db.added if isinstance(o, Restaurant)]
+        assert len(created_restaurants) == 1
+        assert created_restaurants[0].is_open is False
         assert len([o for o in db.added if isinstance(o, RestaurantVerification)]) == 1
         assert db.committed is True
     finally:
@@ -260,6 +262,35 @@ async def test_owner_routes_reject_traveller_with_403_and_other_owner_with_403()
                 json={"is_open": False},
             )
             assert r2.status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_unverified_owner_cannot_toggle_is_open_true():
+    owner = _make_user("owner")
+    pending_rest = _make_restaurant(owner_id=owner.id, status="pending_verification", is_open=False)
+    db = _ScriptedSession([
+        _FakeResult(single=owner),
+        _FakeResult(single=pending_rest),
+    ])
+
+    async def override_get_db():
+        yield db
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        token = create_access_token(subject=str(owner.id), role="owner")
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            resp = await client.patch(
+                f"/api/v1/owner/restaurants/{pending_rest.id}",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"is_open": True},
+            )
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "Your restaurant must be approved by an Admin before going live."
+        assert pending_rest.is_open is False
     finally:
         app.dependency_overrides.clear()
 

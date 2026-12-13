@@ -154,6 +154,12 @@ async def update_owner_restaurant(
 ):
     restaurant = await _get_owned_restaurant(restaurant_id, current_user, db)
 
+    if data.is_open is True and restaurant.status != "verified":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your restaurant must be approved by an Admin before going live.",
+        )
+
     updatable_fields = {
         "name",
         "tagline",

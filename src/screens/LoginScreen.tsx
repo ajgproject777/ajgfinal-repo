@@ -38,6 +38,7 @@ export function LoginScreen({
   const [loading, setLoading] = useState(false)
 
   const handleLogin = async () => {
+    if (loading) return
     const next = {
       email: validateEmail(email),
       password: password ? '' : 'Password is required',

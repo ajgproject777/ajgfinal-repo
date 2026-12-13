@@ -194,7 +194,7 @@ async def test_seed_data_is_idempotent():
 
     session = _InMemorySeedSession()
     first = await seed_data(session)
-    assert first["users_created"] == 2
+    assert first["users_created"] == 3
     assert first["restaurants_created"] == len(SEED_RESTAURANTS) == 5
     expected_menu_count = sum(len(items) for items in SEED_MENUS.values())
     assert first["menu_items_created"] == expected_menu_count == 25

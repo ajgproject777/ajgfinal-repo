@@ -126,7 +126,8 @@ export type VerificationStatus =
   | 'verified'
   | 'pending_verification'
   | 'pending'
-  | 'rejected';
+  | 'rejected'
+  | 'suspended';
 
 export interface RestaurantProfile {
   id: string;

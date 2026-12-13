@@ -212,11 +212,19 @@ async function performRequest<T = any>(
   } catch (err: any) {
     clearTimeout(timer);
     const isTimeout = err?.name === 'AbortError';
+    const rawMsg = typeof err?.message === 'string' ? err.message : '';
+    const isNetworkError =
+      !rawMsg ||
+      rawMsg === 'Network request failed' ||
+      rawMsg === 'Failed to fetch' ||
+      rawMsg.toLowerCase().includes('network');
     return {
       data: null,
       error: isTimeout
-        ? 'Network request timed out. Please check your backend connection.'
-        : err?.message || 'Unable to connect to DineGo server.',
+        ? `Request timed out reaching ${API_BASE_URL}. Check Wi-Fi and backend server.`
+        : isNetworkError
+          ? `Cannot reach DineGo server at ${API_BASE_URL}. Check Wi-Fi and backend server.`
+          : `${rawMsg} (${API_BASE_URL})`,
       status: isTimeout ? 408 : 0,
     };
   }

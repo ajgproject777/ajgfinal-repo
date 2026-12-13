@@ -7,7 +7,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
 from app.core.logging import setup_logging
-from app.routers import auth, users, restaurants, bookings, owner
+from app.routers import auth, users, restaurants, bookings, owner, admin
 from app.schemas.auth import HealthResponse
 
 # Initialize centralized logging
@@ -89,6 +89,7 @@ api_v1_router.include_router(users.router)
 api_v1_router.include_router(restaurants.router)
 api_v1_router.include_router(bookings.router)
 api_v1_router.include_router(owner.router)
+api_v1_router.include_router(admin.router)
 
 # Mount the /api/v1 router
 app.include_router(api_v1_router)

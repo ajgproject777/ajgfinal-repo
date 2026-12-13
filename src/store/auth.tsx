@@ -1,10 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import {
   AuthUser,
+  OwnerRegisterInput,
   RegisterInput,
   UpdateProfileInput,
   fetchCurrentUser,
   register as serviceRegister,
+  registerOwner as serviceRegisterOwner,
   signIn as serviceSignIn,
   signOut as serviceSignOut,
   updateProfile as serviceUpdateProfile,
@@ -33,6 +35,7 @@ interface AuthContextType {
   setSelectedRole: (role: UserRole) => void;
   signIn: (email: string, password: string) => Promise<AppUser>;
   register: (input: RegisterInput) => Promise<AppUser>;
+  registerOwner: (input: OwnerRegisterInput) => Promise<AppUser>;
   updateProfile: (input: UpdateProfileInput) => Promise<AppUser>;
   signOut: () => Promise<void>;
 }
@@ -71,6 +74,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         const me = await fetchCurrentUser();
+        if (me.role === 'admin') {
+          await clearStoredAuth();
+          setUser(null);
+          return;
+        }
         const resolvedRole: UserRole = me.role === 'owner' ? 'owner' : 'traveller';
         const appUser: AppUser = {
           ...me,
@@ -92,6 +100,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const handleSignIn = async (email: string, password: string): Promise<AppUser> => {
     const authResult = await serviceSignIn(email, password);
+    if (!DEMO_MODE && authResult.role === 'admin') {
+      await clearStoredAuth();
+      throw new Error('Admin accounts must sign in via the DineGo Web Admin Portal.');
+    }
     const resolvedRole: UserRole = DEMO_MODE
       ? selectedRole
       : authResult.role === 'owner'
@@ -122,12 +134,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return appUser;
   };
 
+  const handleRegisterOwner = async (input: OwnerRegisterInput): Promise<AppUser> => {
+    const authResult = await serviceRegisterOwner(input);
+    const appUser: AppUser = {
+      ...authResult,
+      role: 'owner',
+      isDemoSession: DEMO_MODE,
+    };
+    setSelectedRole('owner');
+    setUser(appUser);
+    await safeStorageSet(USER_STORAGE_KEY, JSON.stringify(appUser));
+    return appUser;
+  };
+
   const handleUpdateProfile = async (input: UpdateProfileInput): Promise<AppUser> => {
     const updatedFields = await serviceUpdateProfile(input);
     const nextUser: AppUser = {
       ...(user || { name: '', email: '', role: selectedRole, isDemoSession: DEMO_MODE }),
       ...updatedFields,
-      role: updatedFields.role ?? user?.role ?? selectedRole,
+      role:
+        updatedFields.role === 'owner' || updatedFields.role === 'traveller'
+          ? updatedFields.role
+          : user?.role ?? selectedRole,
       isDemoSession: DEMO_MODE,
     };
     setUser(nextUser);
@@ -149,6 +177,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSelectedRole,
         signIn: handleSignIn,
         register: handleRegister,
+        registerOwner: handleRegisterOwner,
         updateProfile: handleUpdateProfile,
         signOut: handleSignOut,
       }}

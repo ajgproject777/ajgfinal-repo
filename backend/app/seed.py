@@ -14,6 +14,7 @@ logger = logging.getLogger("dinego.seed")
 
 DEMO_TRAVELLER_EMAIL = "traveller@dinego.demo"
 DEMO_OWNER_EMAIL = "owner@dinego.demo"
+DEMO_ADMIN_EMAIL = "admin@dinego.demo"
 
 SEED_RESTAURANTS: List[Dict[str, Any]] = [
     {
@@ -498,6 +499,17 @@ async def seed_data(session: AsyncSession) -> Dict[str, int]:
         phone="+91 98460 77889",
     )
     if owner_created:
+        counts["users_created"] += 1
+
+    _, admin_created = await _get_or_create_user(
+        session,
+        email=DEMO_ADMIN_EMAIL,
+        password="AdminDineGo123!",
+        name="DineGo Platform Admin",
+        role="admin",
+        phone="+91 98470 00000",
+    )
+    if admin_created:
         counts["users_created"] += 1
 
     for rest_spec in SEED_RESTAURANTS:

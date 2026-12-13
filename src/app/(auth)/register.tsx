@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { router } from 'expo-router';
+import { Href, router } from 'expo-router';
 import { RegisterScreen } from '../../screens/RegisterScreen';
 import { DemoBanner } from '../../components/DemoBanner';
 import { useAuth } from '../../store/auth';
@@ -23,7 +23,12 @@ export default function RegisterRoute() {
     <View style={styles.container}>
       {DEMO_MODE && <DemoBanner />}
       <View style={styles.screenWrapper}>
-        <RegisterScreen onRegister={register} onRegistered={handleRegistered} onBack={handleBack} />
+        <RegisterScreen
+          onRegister={register}
+          onRegistered={handleRegistered}
+          onBack={handleBack}
+          onRegisterOwner={() => router.push('/register-owner' as Href)}
+        />
       </View>
     </View>
   );

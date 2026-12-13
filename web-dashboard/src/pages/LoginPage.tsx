@@ -46,6 +46,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setError('');
   };
 
+  const fillAdminAccount = () => {
+    setEmail('admin@dinego.demo');
+    setPassword('AdminDineGo123!');
+    setError('');
+  };
+
   return (
     <div style={{
       minHeight: '100vh',
@@ -247,21 +253,35 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </span>
           </div>
           <div style={{ fontFamily: 'monospace', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '0.6rem', lineHeight: 1.7 }}>
-            <div>Email: owner@dinego.demo</div>
-            <div>Password: DineGoDemo123!</div>
+            <div>Owner: owner@dinego.demo / DineGoDemo123!</div>
+            <div>Admin: admin@dinego.demo / AdminDineGo123!</div>
           </div>
-          <button
-            type="button"
-            onClick={fillSeededAccount}
-            style={{
-              fontSize: '0.78rem', fontWeight: 600, color: '#7BD0FF',
-              padding: '0.32rem 0.75rem', borderRadius: 6,
-              backgroundColor: 'rgba(123,208,255,0.12)', border: '1px solid rgba(123,208,255,0.28)',
-              cursor: 'pointer',
-            }}
-          >
-            Fill seeded owner credentials
-          </button>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={fillSeededAccount}
+              style={{
+                fontSize: '0.78rem', fontWeight: 600, color: '#7BD0FF',
+                padding: '0.32rem 0.75rem', borderRadius: 6,
+                backgroundColor: 'rgba(123,208,255,0.12)', border: '1px solid rgba(123,208,255,0.28)',
+                cursor: 'pointer',
+              }}
+            >
+              Fill Owner Credentials
+            </button>
+            <button
+              type="button"
+              onClick={fillAdminAccount}
+              style={{
+                fontSize: '0.78rem', fontWeight: 600, color: '#F59E0B',
+                padding: '0.32rem 0.75rem', borderRadius: 6,
+                backgroundColor: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.28)',
+                cursor: 'pointer',
+              }}
+            >
+              Fill Admin Credentials
+            </button>
+          </div>
         </div>
       </div>
     </div>

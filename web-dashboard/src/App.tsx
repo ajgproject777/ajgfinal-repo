@@ -5,8 +5,10 @@ import { onUnauthorized } from './services/apiClient';
 import { logoutOwner, restoreOwnerSession } from './services/authService';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterOwnerPage } from './pages/RegisterOwnerPage';
+import { AdminPortal } from './pages/AdminPortal';
 import { Sidebar } from './components/Sidebar';
 import { Topbar } from './components/Topbar';
+import { VerificationGate } from './components/VerificationGate';
 import { OverviewPage } from './pages/OverviewPage';
 import { ReservationsPage } from './pages/ReservationsPage';
 import { OrdersPage } from './pages/OrdersPage';
@@ -23,7 +25,15 @@ const DashboardContent: React.FC<{ user: OwnerUser; onSignOut: () => void }> = (
     typeof window !== 'undefined' ? window.innerWidth <= 768 : false
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const { state, loading, error, clearError, selectRestaurant, refreshData } = useDashboard();
+  const {
+    state,
+    loading,
+    refreshing,
+    error,
+    clearError,
+    selectRestaurant,
+    refreshData,
+  } = useDashboard();
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -38,6 +48,42 @@ const DashboardContent: React.FC<{ user: OwnerUser; onSignOut: () => void }> = (
     mq.addEventListener('change', update);
     return () => mq.removeEventListener('change', update);
   }, []);
+
+  if (loading && !state.profile) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          backgroundColor: 'var(--bg-primary)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'var(--text-secondary)',
+          fontFamily: 'var(--font-family)',
+          fontSize: '0.92rem',
+        }}
+      >
+        Loading your restaurant data…
+      </div>
+    );
+  }
+
+  if (!state.profile || state.profile.verificationStatus !== 'verified') {
+    return (
+      <VerificationGate
+        user={user}
+        profile={state.profile}
+        verifications={state.verifications}
+        restaurants={state.restaurants}
+        selectedRestaurantId={state.selectedRestaurantId}
+        refreshing={refreshing}
+        error={error}
+        onSelectRestaurant={selectRestaurant}
+        onRefresh={() => void refreshData()}
+        onSignOut={onSignOut}
+      />
+    );
+  }
 
   return (
     <div
@@ -55,8 +101,8 @@ const DashboardContent: React.FC<{ user: OwnerUser; onSignOut: () => void }> = (
         restaurants={state.restaurants}
         selectedRestaurantId={state.selectedRestaurantId}
         onSelectRestaurant={selectRestaurant}
-        restaurantName={state.profile?.name || 'Partner Portal'}
-        isOpen={state.profile?.isOpen ?? true}
+        restaurantName={state.profile.name || 'Partner Portal'}
+        isOpen={state.profile.isOpen}
         isMobile={isMobile}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
@@ -110,7 +156,7 @@ const DashboardContent: React.FC<{ user: OwnerUser; onSignOut: () => void }> = (
               <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <button
                   type="button"
-                  onClick={() => refreshData()}
+                  onClick={() => void refreshData()}
                   style={{ color: '#EF4444', fontWeight: 700, fontSize: '0.8rem' }}
                 >
                   Retry
@@ -126,27 +172,12 @@ const DashboardContent: React.FC<{ user: OwnerUser; onSignOut: () => void }> = (
             </div>
           )}
 
-          {loading && !state.profile ? (
-            <div
-              style={{
-                padding: '4rem 1rem',
-                textAlign: 'center',
-                color: 'var(--text-secondary)',
-                fontSize: '0.9rem',
-              }}
-            >
-              Loading your restaurant data…
-            </div>
-          ) : (
-            <>
-              {currentPage === 'overview' && <OverviewPage onNavigate={setCurrentPage} />}
-              {currentPage === 'reservations' && <ReservationsPage />}
-              {currentPage === 'orders' && <OrdersPage />}
-              {currentPage === 'menu' && <MenuPage />}
-              {currentPage === 'profile' && <ProfilePage />}
-              {currentPage === 'settings' && <SettingsPage user={user} onSignOut={onSignOut} />}
-            </>
-          )}
+          {currentPage === 'overview' && <OverviewPage onNavigate={setCurrentPage} />}
+          {currentPage === 'reservations' && <ReservationsPage />}
+          {currentPage === 'orders' && <OrdersPage />}
+          {currentPage === 'menu' && <MenuPage />}
+          {currentPage === 'profile' && <ProfilePage />}
+          {currentPage === 'settings' && <SettingsPage user={user} onSignOut={onSignOut} />}
         </main>
       </div>
     </div>
@@ -219,6 +250,10 @@ export function App() {
         onSwitchToRegister={() => setAuthView('register')}
       />
     );
+  }
+
+  if (user.role === 'admin') {
+    return <AdminPortal user={user} onSignOut={handleSignOut} />;
   }
 
   return (
