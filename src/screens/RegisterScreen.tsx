@@ -6,7 +6,7 @@ import { PasswordField } from '../components/PasswordField'
 import { PrimaryButton } from '../components/PrimaryButton'
 import { TextField } from '../components/TextField'
 import { MIN_PASSWORD_LENGTH, PHONE_PATTERN } from '../config'
-import { AuthUser, register } from '../services/authService'
+import { AuthUser, register, RegisterInput } from '../services/authService'
 import { colors, radius } from '../theme'
 import { passwordStrength, validateEmail, validateNewPassword } from '../validation'
 
@@ -20,9 +20,13 @@ const STRENGTH_COLORS = [colors.border, '#F87171', '#FBBF24', '#A3E635', '#34D39
 export function RegisterScreen({
   onRegistered,
   onBack,
+  onRegister = register,
+  onRegisterOwner,
 }: {
   onRegistered: (user: AuthUser) => void
   onBack: () => void
+  onRegister?: (input: RegisterInput) => Promise<AuthUser>
+  onRegisterOwner?: () => void
 }) {
   const [form, setForm] = useState<Form>(EMPTY)
   const [errors, setErrors] = useState<Errors>({})
@@ -38,7 +42,7 @@ export function RegisterScreen({
 
   const validate = (): Errors => {
     const next: Errors = {}
-    if (!form.name.trim()) next.name = 'Full name is required'
+    if (form.name.trim().length < 2) next.name = 'Full name must be at least 2 characters'
     const emailError = validateEmail(form.email)
     if (emailError) next.email = emailError
     if (form.phone.trim() && !PHONE_PATTERN.test(form.phone.trim())) next.phone = 'Enter a valid phone number'
@@ -51,6 +55,7 @@ export function RegisterScreen({
   }
 
   const handleSubmit = async () => {
+    if (loading) return
     const next = validate()
     setErrors(next)
     setFormError('')
@@ -58,7 +63,7 @@ export function RegisterScreen({
 
     setLoading(true)
     try {
-      const user = await register({
+      const user = await onRegister({
         name: form.name,
         email: form.email,
         phone: form.phone,
@@ -182,6 +187,15 @@ export function RegisterScreen({
             <Text style={styles.footerLink}>Sign in</Text>
           </Pressable>
         </View>
+
+        {onRegisterOwner && (
+          <View style={styles.partnerFooter}>
+            <Text style={styles.footerText}>Own a restaurant or cafe? </Text>
+            <Pressable onPress={onRegisterOwner} hitSlop={8} accessibilityRole="button">
+              <Text style={styles.footerLink}>Register as a Partner</Text>
+            </Pressable>
+          </View>
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   )
@@ -210,6 +224,7 @@ const styles = StyleSheet.create({
   agreeText: { flex: 1, color: colors.mutedForeground, fontSize: 13 },
   agreeError: { color: colors.error, fontSize: 12, marginTop: 6 },
   footerRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 22 },
+  partnerFooter: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', marginTop: 12 },
   footerText: { color: colors.mutedForeground, fontSize: 14 },
   footerLink: { color: colors.brand, fontSize: 14, fontWeight: '700' },
 })

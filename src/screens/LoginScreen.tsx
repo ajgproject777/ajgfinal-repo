@@ -24,10 +24,12 @@ export function LoginScreen({
   onSignedIn,
   onRegister,
   onForgotPassword,
+  onAuthenticate = signIn,
 }: {
   onSignedIn: (user: AuthUser) => void
   onRegister: () => void
   onForgotPassword: () => void
+  onAuthenticate?: (email: string, password: string) => Promise<AuthUser>
 }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -36,6 +38,7 @@ export function LoginScreen({
   const [loading, setLoading] = useState(false)
 
   const handleLogin = async () => {
+    if (loading) return
     const next = {
       email: validateEmail(email),
       password: password ? '' : 'Password is required',
@@ -46,7 +49,7 @@ export function LoginScreen({
 
     setLoading(true)
     try {
-      const user = await signIn(email, password)
+      const user = await onAuthenticate(email, password)
       onSignedIn(user)
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'Could not sign in. Try again.')

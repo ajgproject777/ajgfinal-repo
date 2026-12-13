@@ -1,11 +1,11 @@
 import React from 'react';
 import { View, StyleSheet, Text, Pressable } from 'react-native';
-import { router } from 'expo-router';
+import { Href, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LoginScreen } from '../../screens/LoginScreen';
 import { DemoBanner } from '../../components/DemoBanner';
 import { RolePill } from '../../components/ui/RolePill';
-import { useAuth, UserRole } from '../../store/auth';
+import { AppUser, useAuth, UserRole } from '../../store/auth';
 import { DEMO_MODE } from '../../config';
 import { colors, radius, spacing, typography } from '../../theme/tokens';
 import { AuthUser } from '../../services/authService';
@@ -13,10 +13,13 @@ import { AuthUser } from '../../services/authService';
 export default function LoginRoute() {
   const { selectedRole, setSelectedRole, signIn } = useAuth();
 
-  const handleSignedIn = async (user: AuthUser) => {
-    // Sync state with AuthProvider and redirect to main tabs
-    await signIn(user.email, '');
-    router.replace('/home');
+  const handleSignedIn = (user: AuthUser) => {
+    const role = 'role' in user ? (user as AppUser).role : selectedRole;
+    if (role === 'owner') {
+      router.replace('/owner/dashboard');
+    } else {
+      router.replace('/home');
+    }
   };
 
   const handleRegister = () => {
@@ -41,12 +44,20 @@ export default function LoginRoute() {
         {selectedRole === 'owner' && (
           <View style={styles.ownerNotice}>
             <View style={styles.ownerNoticeHeader}>
-              <Ionicons name="information-circle" size={18} color={colors.partnerAccent} />
-              <Text style={styles.ownerNoticeTitle}>Restaurant Owner Partner</Text>
+              <Ionicons name="storefront-outline" size={18} color={colors.partnerAccent} />
+              <Text style={styles.ownerNoticeTitle}>Restaurant & Cafe Partner</Text>
             </View>
             <Text style={styles.ownerNoticeText}>
-              The full Restaurant Owner Management Dashboard is a dedicated web application launching in Phase 4. You can sign in below to preview traveller discovery or manage partner settings.
+              Sign in below to manage your bookings, opening status, and menu stock on mobile, or register a new listing with KYC verification.
             </Text>
+            <Pressable
+              style={styles.registerOwnerBtn}
+              onPress={() => router.push('/register-owner' as Href)}
+              accessibilityRole="button"
+            >
+              <Ionicons name="add-circle-outline" size={16} color={colors.brandPrimary} />
+              <Text style={styles.registerOwnerBtnText}>Register your restaurant or cafe</Text>
+            </Pressable>
           </View>
         )}
       </View>
@@ -54,6 +65,7 @@ export default function LoginRoute() {
       {/* Preserved Login Screen */}
       <View style={styles.screenWrapper}>
         <LoginScreen
+          onAuthenticate={signIn}
           onSignedIn={handleSignedIn}
           onRegister={handleRegister}
           onForgotPassword={handleForgotPassword}
@@ -97,6 +109,20 @@ const styles = StyleSheet.create({
     fontSize: typography.fontSize.xs,
     fontFamily: typography.fontFamily.regular,
     lineHeight: 18,
+  },
+  registerOwnerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: spacing.sm,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(123, 208, 255, 0.2)',
+  },
+  registerOwnerBtnText: {
+    color: colors.brandPrimary,
+    fontSize: typography.fontSize.xs,
+    fontFamily: typography.fontFamily.bold,
   },
   screenWrapper: {
     flex: 1,

@@ -1,14 +1,12 @@
 // App-wide configuration. Change values here, not inside screens.
 
-// While the FastAPI backend is not connected, the app runs in demo mode:
-// auth and search resolve locally and the UI says so. Set to false once the
-// backend is ready; the services in src/services will then throw until they
-// are wired to real API calls.
-export const DEMO_MODE = true
+// Expo-compatible environment configuration (EXPO_PUBLIC_ prefix makes them client-safe).
+// When EXPO_PUBLIC_DEMO_MODE=false, services communicate with the live FastAPI backend.
+export const DEMO_MODE = process.env.EXPO_PUBLIC_DEMO_MODE !== 'false'
 export const DEMO_LATENCY_MS = 700
 
-// Base URL of the FastAPI backend (used once DEMO_MODE is false).
-export const API_BASE_URL = 'http://localhost:8000'
+// Base URL of the FastAPI backend (used when DEMO_MODE is false).
+export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, '')
 
 export const MIN_PASSWORD_LENGTH = 8
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
