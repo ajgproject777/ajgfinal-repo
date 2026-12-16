@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, StyleSheet, Text, Pressable } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Href, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LoginScreen } from '../../screens/LoginScreen';
@@ -15,7 +16,9 @@ export default function LoginRoute() {
 
   const handleSignedIn = (user: AuthUser) => {
     const role = 'role' in user ? (user as AppUser).role : selectedRole;
-    if (role === 'owner') {
+    if (role === 'security') {
+      router.replace('/security/parking' as Href);
+    } else if (role === 'owner') {
       router.replace('/owner/dashboard');
     } else {
       router.replace('/home');
@@ -31,7 +34,7 @@ export default function LoginRoute() {
   };
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       {DEMO_MODE && <DemoBanner />}
 
       {/* Role Selector Header */}
@@ -71,7 +74,7 @@ export default function LoginRoute() {
           onForgotPassword={handleForgotPassword}
         />
       </View>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -83,6 +86,7 @@ const styles = StyleSheet.create({
   roleHeader: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
     backgroundColor: colors.background,
   },
   ownerNotice: {
@@ -91,7 +95,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(123, 208, 255, 0.3)',
     padding: spacing.md,
-    marginBottom: spacing.sm,
+    marginTop: spacing.sm,
   },
   ownerNoticeHeader: {
     flexDirection: 'row',

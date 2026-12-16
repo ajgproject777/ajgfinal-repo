@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard, CalendarDays, ShoppingBag, UtensilsCrossed,
-  Store, Settings, LogOut, ChevronRight, X,
+  Sparkles, Store, Settings, LogOut, ChevronRight, X,
 } from 'lucide-react';
 import type { NavPage, RestaurantProfile } from '../types';
 
@@ -23,8 +23,9 @@ const NAV_ITEMS: { page: NavPage; label: string; icon: React.ReactNode }[] = [
   { page: 'overview',     label: 'Overview',           icon: <LayoutDashboard size={18} /> },
   { page: 'reservations', label: 'Reservations',        icon: <CalendarDays size={18} /> },
   { page: 'orders',       label: 'Food Orders',         icon: <ShoppingBag size={18} /> },
-  { page: 'menu',         label: 'Menu Management',     icon: <UtensilsCrossed size={18} /> },
-  { page: 'profile',      label: 'Restaurant Profile',  icon: <Store size={18} /> },
+  { page: 'menu',         label: 'Menu Management',       icon: <UtensilsCrossed size={18} /> },
+  { page: 'reviews',      label: 'Reviews & AI Insights', icon: <Sparkles size={18} /> },
+  { page: 'profile',      label: 'Restaurant Profile',    icon: <Store size={18} /> },
   { page: 'settings',     label: 'Settings',            icon: <Settings size={18} /> },
 ];
 

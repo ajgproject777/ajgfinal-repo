@@ -19,6 +19,7 @@ export type NavPage =
   | 'reservations'
   | 'orders'
   | 'menu'
+  | 'reviews'
   | 'profile'
   | 'settings';
 

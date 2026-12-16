@@ -32,6 +32,7 @@ class UserResponse(BaseModel):
     name: str
     role: str
     phone: Optional[str] = None
+    assigned_restaurant_id: Optional[uuid.UUID] = None
     is_active: bool
     created_at: datetime
 

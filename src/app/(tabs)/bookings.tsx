@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   View,
@@ -8,12 +8,20 @@ import {
   Pressable,
   Image,
   Alert,
+  Modal,
   RefreshControl,
+  TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useBooking } from '../../store/bookingContext';
+import { submitReview } from '../../services/reviewService';
+import {
+  fetchRestaurantParking,
+  reserveBookingParking,
+  type RestaurantParkingSummary,
+} from '../../services/parkingService';
 import { Booking } from '../../data/mockData';
 import { colors, radius, spacing, typography } from '../../theme/tokens';
 import { DemoBanner } from '../../components/DemoBanner';
@@ -28,8 +36,107 @@ export default function BookingsTabRoute() {
     bookingsError,
     refreshBookings,
     cancelBooking,
+    markBookingReviewed,
+    assignBookingParkingSlot,
   } = useBooking();
   const [activeTab, setActiveTab] = useState<FilterTab>('upcoming');
+  const [parkingByRestaurant, setParkingByRestaurant] = useState<
+    Record<string, RestaurantParkingSummary>
+  >({});
+  const [reservingParkingId, setReservingParkingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const confirmedRestIds = Array.from(
+      new Set(
+        bookings
+          .filter((b) => b.status === 'confirmed' && !b.parkingSlotCode)
+          .map((b) => b.restaurantId)
+      )
+    );
+    if (confirmedRestIds.length === 0) return;
+
+    let active = true;
+    Promise.all(
+      confirmedRestIds.map((rid) =>
+        fetchRestaurantParking(rid)
+          .then((summary) => [rid, summary] as const)
+          .catch(() => null)
+      )
+    ).then((entries) => {
+      if (!active) return;
+      const next: Record<string, RestaurantParkingSummary> = {};
+      for (const entry of entries) {
+        if (entry) next[entry[0]] = entry[1];
+      }
+      if (Object.keys(next).length > 0) {
+        setParkingByRestaurant((prev) => ({ ...prev, ...next }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [bookings]);
+
+  const handleReserveParking = async (booking: Booking) => {
+    if (reservingParkingId) return;
+    setReservingParkingId(booking.id);
+    try {
+      const slot = await reserveBookingParking(booking.id);
+      assignBookingParkingSlot(booking.id, slot.slotCode);
+      Alert.alert(
+        'Parking Reserved',
+        `Slot ${slot.slotCode} is reserved for booking ${booking.bookingRef || booking.id}.`
+      );
+      void refreshBookings();
+    } catch (err) {
+      Alert.alert(
+        'Parking Eligibility Window',
+        err instanceof Error ? err.message : 'Unable to reserve parking right now.'
+      );
+    } finally {
+      setReservingParkingId(null);
+    }
+  };
+
+  // Review modal state
+  const [reviewTarget, setReviewTarget] = useState<Booking | null>(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewError, setReviewError] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+
+  const openReviewModal = (booking: Booking) => {
+    setReviewTarget(booking);
+    setReviewRating(5);
+    setReviewComment('');
+    setReviewError('');
+  };
+
+  const handleSubmitReview = async () => {
+    if (!reviewTarget || submittingReview) return;
+    if (reviewComment.trim().length < 5) {
+      setReviewError('Please write at least 5 characters sharing your experience.');
+      return;
+    }
+
+    setSubmittingReview(true);
+    setReviewError('');
+    try {
+      await submitReview({
+        bookingId: reviewTarget.id,
+        rating: reviewRating,
+        comment: reviewComment.trim(),
+      });
+      markBookingReviewed(reviewTarget.id);
+      setReviewTarget(null);
+      Alert.alert('Thank You!', 'Your verified review has been published and analyzed.');
+      void refreshBookings();
+    } catch (err) {
+      setReviewError(err instanceof Error ? err.message : 'Could not submit review.');
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
 
   const upcomingBookings = bookings.filter(
     (b) => b.status === 'pending' || b.status === 'confirmed'
@@ -308,6 +415,47 @@ export default function BookingsTabRoute() {
                 </Text>
               )}
 
+              {/* Parking Status & Reservation for Confirmed Bookings */}
+              {booking.status === 'confirmed' && (
+                <View style={styles.parkingStrip}>
+                  {booking.parkingSlotCode ? (
+                    <View style={styles.parkingReservedPill}>
+                      <Ionicons name="car" size={14} color={colors.success} />
+                      <Text style={styles.parkingReservedText}>
+                        Parking Reserved: Slot {booking.parkingSlotCode}
+                      </Text>
+                    </View>
+                  ) : (
+                    <View style={styles.parkingReserveRow}>
+                      <View style={styles.parkingCountWrap}>
+                        <Ionicons name="car-outline" size={14} color={colors.secondaryForeground} />
+                        <Text style={styles.parkingCountText}>
+                          {parkingByRestaurant[booking.restaurantId]
+                            ? `${parkingByRestaurant[booking.restaurantId].vacantSlots} / ${parkingByRestaurant[booking.restaurantId].totalSlots} Vacant`
+                            : 'Check parking window'}
+                        </Text>
+                      </View>
+                      <Pressable
+                        disabled={reservingParkingId === booking.id}
+                        style={[
+                          styles.parkingReserveBtn,
+                          reservingParkingId === booking.id && { opacity: 0.6 },
+                        ]}
+                        onPress={() => void handleReserveParking(booking)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Reserve parking slot"
+                      >
+                        <Text style={styles.parkingReserveBtnText}>
+                          {reservingParkingId === booking.id
+                            ? 'Reserving…'
+                            : 'Reserve Parking Slot'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  )}
+                </View>
+              )}
+
               {/* Card Actions */}
               <View style={styles.cardActions}>
                 <Pressable
@@ -341,6 +489,25 @@ export default function BookingsTabRoute() {
                     <Text style={styles.cancelBtnText}>Cancel</Text>
                   </Pressable>
                 )}
+
+                {booking.status === 'completed' && (
+                  booking.hasReview ? (
+                    <View style={styles.reviewedBadge}>
+                      <Ionicons name="checkmark-circle" size={14} color={colors.success} />
+                      <Text style={styles.reviewedBadgeText}>Reviewed ✓</Text>
+                    </View>
+                  ) : (
+                    <Pressable
+                      style={styles.reviewBtn}
+                      onPress={() => openReviewModal(booking)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Rate and review booking"
+                    >
+                      <Ionicons name="star-outline" size={14} color={colors.onBrand} />
+                      <Text style={styles.reviewBtnText}>Rate & Review</Text>
+                    </Pressable>
+                  )
+                )}
               </View>
             </View>
           ))
@@ -356,6 +523,79 @@ export default function BookingsTabRoute() {
           </View>
         )}
       </ScrollView>
+
+      {/* Rate & Review Modal */}
+      <Modal
+        visible={!!reviewTarget}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setReviewTarget(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>
+              Rate {reviewTarget?.restaurantName}
+            </Text>
+            <Text style={styles.modalSubtitle}>
+              Verified review for booking {reviewTarget?.bookingRef || reviewTarget?.id}
+            </Text>
+
+            <View style={styles.starRow}>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <Pressable
+                  key={star}
+                  onPress={() => setReviewRating(star)}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Rate ${star} stars`}
+                >
+                  <Ionicons
+                    name={star <= reviewRating ? 'star' : 'star-outline'}
+                    size={30}
+                    color={star <= reviewRating ? '#FCD34D' : colors.mutedForeground}
+                  />
+                </Pressable>
+              ))}
+            </View>
+
+            <TextInput
+              style={styles.reviewInput}
+              value={reviewComment}
+              onChangeText={(v) => {
+                setReviewComment(v);
+                setReviewError('');
+              }}
+              placeholder="Share feedback on food taste, service speed, ambience, and value..."
+              placeholderTextColor={colors.mutedForeground}
+              multiline
+              maxLength={1000}
+            />
+
+            {!!reviewError && (
+              <Text style={styles.reviewErrorText}>{reviewError}</Text>
+            )}
+
+            <View style={styles.modalActions}>
+              <Pressable
+                style={styles.modalCancelBtn}
+                onPress={() => setReviewTarget(null)}
+                disabled={submittingReview}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.modalSubmitBtn, submittingReview && { opacity: 0.6 }]}
+                onPress={() => void handleSubmitReview()}
+                disabled={submittingReview}
+              >
+                <Text style={styles.modalSubmitText}>
+                  {submittingReview ? 'Submitting…' : 'Submit Review'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -708,5 +948,165 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.regular,
     color: colors.mutedForeground,
     textAlign: 'center',
+  },
+  reviewBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: colors.brandPrimary,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+  },
+  reviewBtnText: {
+    fontSize: 11,
+    fontFamily: typography.fontFamily.bold,
+    color: colors.onBrand,
+  },
+  reviewedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(110, 231, 183, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(110, 231, 183, 0.35)',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+  },
+  reviewedBadgeText: {
+    fontSize: 11,
+    fontFamily: typography.fontFamily.bold,
+    color: colors.success,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  modalCard: {
+    backgroundColor: colors.surfaceLow,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  modalTitle: {
+    fontSize: typography.fontSize.lg,
+    fontFamily: typography.fontFamily.bold,
+    color: colors.foreground,
+  },
+  modalSubtitle: {
+    fontSize: typography.fontSize.xs,
+    color: colors.mutedForeground,
+  },
+  starRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 12,
+    paddingVertical: spacing.sm,
+  },
+  reviewInput: {
+    backgroundColor: colors.surfaceMid,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    color: colors.foreground,
+    padding: spacing.md,
+    minHeight: 90,
+    textAlignVertical: 'top',
+    fontSize: typography.fontSize.sm,
+  },
+  reviewErrorText: {
+    color: colors.error,
+    fontSize: typography.fontSize.xs,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: spacing.xs,
+  },
+  modalCancelBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+  },
+  modalCancelText: {
+    color: colors.secondaryForeground,
+    fontSize: typography.fontSize.xs,
+    fontFamily: typography.fontFamily.semiBold,
+  },
+  modalSubmitBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: radius.md,
+    backgroundColor: colors.brandPrimary,
+  },
+  modalSubmitText: {
+    color: colors.onBrand,
+    fontSize: typography.fontSize.xs,
+    fontFamily: typography.fontFamily.bold,
+  },
+  parkingStrip: {
+    marginTop: 2,
+  },
+  parkingReservedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    backgroundColor: 'rgba(110, 231, 183, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(110, 231, 183, 0.35)',
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  parkingReservedText: {
+    fontSize: 11,
+    fontFamily: typography.fontFamily.bold,
+    color: colors.success,
+  },
+  parkingReserveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: colors.surfaceMid,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  parkingCountWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  parkingCountText: {
+    fontSize: 11,
+    fontFamily: typography.fontFamily.medium,
+    color: colors.secondaryForeground,
+  },
+  parkingReserveBtn: {
+    backgroundColor: 'rgba(255, 107, 53, 0.18)',
+    borderWidth: 1,
+    borderColor: colors.brandPrimary,
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  parkingReserveBtnText: {
+    fontSize: 11,
+    fontFamily: typography.fontFamily.bold,
+    color: colors.brandPrimary,
   },
 });

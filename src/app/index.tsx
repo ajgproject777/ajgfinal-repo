@@ -1,5 +1,5 @@
 import React from 'react';
-import { Redirect } from 'expo-router';
+import { Href, Redirect } from 'expo-router';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { useAuth } from '../store/auth';
 import { colors } from '../theme/tokens';
@@ -16,6 +16,9 @@ export default function EntryIndex() {
   }
 
   if (user) {
+    if (user.role === 'security') {
+      return <Redirect href={'/security/parking' as Href} />;
+    }
     if (user.role === 'owner') {
       return <Redirect href="/owner/dashboard" />;
     }

@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Href, router } from 'expo-router';
 import { RegisterScreen } from '../../screens/RegisterScreen';
 import { DemoBanner } from '../../components/DemoBanner';
@@ -20,7 +21,7 @@ export default function RegisterRoute() {
   };
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       {DEMO_MODE && <DemoBanner />}
       <View style={styles.screenWrapper}>
         <RegisterScreen
@@ -30,7 +31,7 @@ export default function RegisterRoute() {
           onRegisterOwner={() => router.push('/register-owner' as Href)}
         />
       </View>
-    </View>
+    </SafeAreaView>
   );
 }
 

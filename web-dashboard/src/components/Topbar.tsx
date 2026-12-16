@@ -9,6 +9,7 @@ const PAGE_LABELS: Record<NavPage, string> = {
   reservations: 'Reservations',
   orders:       'Food Orders',
   menu:         'Menu Management',
+  reviews:      'Reviews & AI Insights',
   profile:      'Restaurant Profile',
   settings:     'Settings',
 };

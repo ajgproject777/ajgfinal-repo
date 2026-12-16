@@ -1,20 +1,26 @@
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, List, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_engine import aggregate_restaurant_scores, analyze_review
 from app.core.database import async_session_factory, engine, get_masked_db_url
 from app.core.security import hash_password
 from app.models.user import User
 from app.models.restaurant import Restaurant
 from app.models.menu_item import MenuItem
+from app.models.review import Review
+from app.models.parking_slot import ParkingSlot
 
 logger = logging.getLogger("dinego.seed")
 
 DEMO_TRAVELLER_EMAIL = "traveller@dinego.demo"
 DEMO_OWNER_EMAIL = "owner@dinego.demo"
 DEMO_ADMIN_EMAIL = "admin@dinego.demo"
+DEMO_SECURITY_EMAIL = "security@dinego.demo"
+DEFAULT_PARKING_SLOT_CODES = [f"P{i}" for i in range(1, 9)]
 
 SEED_RESTAURANTS: List[Dict[str, Any]] = [
     {
@@ -439,6 +445,109 @@ SEED_MENUS: Dict[str, List[Dict[str, Any]]] = {
     ],
 }
 
+SEED_REVIEWS: Dict[str, List[Dict[str, Any]]] = {
+    "sample-1": [
+        {
+            "rating": 5,
+            "days_ago": 3,
+            "comment": "Honestly the Thalassery chicken biryani was delicious and aromatic! Staff were super quick and polite, and the clean family dining hall with ample parking made our stop effortless.",
+        },
+        {
+            "rating": 5,
+            "days_ago": 11,
+            "comment": "Always fresh Kerala meals and generous portions at a very reasonable price. Definitely worth every rupee for travellers.",
+        },
+        {
+            "rating": 4,
+            "days_ago": 24,
+            "comment": "Great food and spotless restrooms. Service was slightly slow during lunch rush, but the fish curry was wonderful.",
+        },
+        {
+            "rating": 4,
+            "days_ago": 42,
+            "comment": "Authentic Malabar flavours and comfortable AC seating. Pre-order was ready on time when we arrived.",
+        },
+    ],
+    "sample-2": [
+        {
+            "rating": 5,
+            "days_ago": 5,
+            "comment": "Scenic waterfront view and amazing prawn ghee roast! The courtyard ambience is peaceful and refreshing.",
+        },
+        {
+            "rating": 4,
+            "days_ago": 18,
+            "comment": "Fresh catch and courteous waiters. Prices are slightly expensive, though the quality of seafood is superb.",
+        },
+        {
+            "rating": 4,
+            "days_ago": 37,
+            "comment": "Loved the clay-pot fish curry and tender coconut cooler. Parking valet was very helpful.",
+        },
+        {
+            "rating": 3,
+            "days_ago": 54,
+            "comment": "Tasty seafood dishes, however waiting time was a bit delayed on the weekend and bill felt pricey.",
+        },
+    ],
+    "sample-3": [
+        {
+            "rating": 5,
+            "days_ago": 2,
+            "comment": "Best 24/7 stop! Sizzling garlic naan and signature butter chicken were fantastic, and quick service got us back on the road fast.",
+        },
+        {
+            "rating": 5,
+            "days_ago": 14,
+            "comment": "Super affordable prices and huge portions. Matka lassi is refreshing and staff are welcoming even late at night.",
+        },
+        {
+            "rating": 4,
+            "days_ago": 29,
+            "comment": "Great North Indian dishes and easy SUV parking. Outdoor seating gets slightly noisy when crowded.",
+        },
+        {
+            "rating": 4,
+            "days_ago": 49,
+            "comment": "Consistent dal makhani and prompt takeaway packaging. Good value for money.",
+        },
+    ],
+    "sample-4": [
+        {
+            "rating": 5,
+            "days_ago": 4,
+            "comment": "Peaceful cozy cafe with authentic filter coffee and crispy ghee roast dosa! Clean restrooms and friendly host.",
+        },
+        {
+            "rating": 5,
+            "days_ago": 16,
+            "comment": "Honestly loved the cardamom tea and warm pastries. Very budget friendly and fast service for a quick coffee break.",
+        },
+        {
+            "rating": 5,
+            "days_ago": 33,
+            "comment": "Spotless tables, calm atmosphere, and freshly brewed espresso. Definitely a hidden gem.",
+        },
+    ],
+    "sample-5": [
+        {
+            "rating": 5,
+            "days_ago": 7,
+            "comment": "Appam with vegetable stew was delicious and light! Clean family ambience and very attentive servers.",
+        },
+        {
+            "rating": 4,
+            "days_ago": 21,
+            "comment": "Good coastal curry and affordable meal combos. Service was prompt and polite.",
+        },
+        {
+            "rating": 3,
+            "days_ago": 46,
+            "comment": "Decent food and neat dining room, but the mutton curry was a little cold and seating felt somewhat crowded.",
+        },
+    ],
+}
+
 
 async def _get_or_create_user(
     session: AsyncSession,
@@ -475,11 +584,13 @@ async def seed_data(session: AsyncSession) -> Dict[str, int]:
         "users_created": 0,
         "restaurants_created": 0,
         "menu_items_created": 0,
+        "reviews_created": 0,
+        "parking_slots_created": 0,
         "restaurants_updated": 0,
         "menu_items_updated": 0,
     }
 
-    _, traveller_created = await _get_or_create_user(
+    traveller_user, traveller_created = await _get_or_create_user(
         session,
         email=DEMO_TRAVELLER_EMAIL,
         password="Traveller123!",
@@ -512,6 +623,7 @@ async def seed_data(session: AsyncSession) -> Dict[str, int]:
     if admin_created:
         counts["users_created"] += 1
 
+    first_restaurant_id = None
     for rest_spec in SEED_RESTAURANTS:
         key = rest_spec["key"]
         legacy_name = rest_spec.get("legacy_name")
@@ -540,12 +652,18 @@ async def seed_data(session: AsyncSession) -> Dict[str, int]:
         else:
             restaurant = existing_restaurant
             changed = False
+            skip_fields = {"rating", "reviews_count"} if SEED_REVIEWS.get(key) else set()
             for field, val in restaurant_fields.items():
+                if field in skip_fields:
+                    continue
                 if getattr(restaurant, field) != val:
                     setattr(restaurant, field, val)
                     changed = True
             if changed:
                 counts["restaurants_updated"] += 1
+
+        if first_restaurant_id is None:
+            first_restaurant_id = restaurant.id
 
         for item_spec in SEED_MENUS.get(key, []):
             legacy_item_name = item_spec.get("legacy_name")
@@ -585,6 +703,88 @@ async def seed_data(session: AsyncSession) -> Dict[str, int]:
                 if item_changed:
                     counts["menu_items_updated"] += 1
 
+        now_utc = datetime.now(timezone.utc)
+        for rev_spec in SEED_REVIEWS.get(key, []):
+            existing_review = (
+                await session.execute(
+                    select(Review).where(
+                        Review.restaurant_id == restaurant.id,
+                        Review.user_id == traveller_user.id,
+                        Review.comment == rev_spec["comment"],
+                    )
+                )
+            ).scalar_one_or_none()
+
+            if existing_review is None:
+                analysis = analyze_review(rev_spec["comment"], rev_spec["rating"])
+                created_dt = now_utc - timedelta(days=int(rev_spec.get("days_ago", 7)))
+                review = Review(
+                    restaurant_id=restaurant.id,
+                    user_id=traveller_user.id,
+                    booking_id=None,
+                    rating=analysis["rating"],
+                    comment=rev_spec["comment"],
+                    absa_scores=analysis["absa_scores"],
+                    nrc_score=analysis["nrc_score"],
+                    liwc_score=analysis["liwc_score"],
+                    dominant_emotion=analysis["dominant_emotion"],
+                    created_at=created_dt,
+                )
+                session.add(review)
+                counts["reviews_created"] += 1
+
+        await session.flush()
+        all_rest_reviews = list(
+            (
+                await session.execute(
+                    select(Review).where(Review.restaurant_id == restaurant.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if all_rest_reviews:
+            agg = aggregate_restaurant_scores(all_rest_reviews, now=now_utc)
+            rest_ai_changed = False
+            for ai_field, ai_val in agg.items():
+                if getattr(restaurant, ai_field) != ai_val:
+                    setattr(restaurant, ai_field, ai_val)
+                    rest_ai_changed = True
+            if rest_ai_changed and counts["restaurants_created"] == 0:
+                counts["restaurants_updated"] += 1
+
+        for slot_code in DEFAULT_PARKING_SLOT_CODES:
+            existing_slot = (
+                await session.execute(
+                    select(ParkingSlot).where(
+                        ParkingSlot.restaurant_id == restaurant.id,
+                        ParkingSlot.slot_code == slot_code,
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing_slot is None:
+                session.add(
+                    ParkingSlot(
+                        restaurant_id=restaurant.id,
+                        slot_code=slot_code,
+                        status="vacant",
+                    )
+                )
+                counts["parking_slots_created"] += 1
+
+    security_user, security_created = await _get_or_create_user(
+        session,
+        email=DEMO_SECURITY_EMAIL,
+        password="Security123!",
+        name="Gate Security Officer",
+        role="security",
+        phone="+91 98470 00002",
+    )
+    if security_created:
+        counts["users_created"] += 1
+    if first_restaurant_id is not None and security_user.assigned_restaurant_id != first_restaurant_id:
+        security_user.assigned_restaurant_id = first_restaurant_id
+
     await session.commit()
     return counts
 
@@ -600,7 +800,9 @@ async def main() -> None:
             f"{counts['restaurants_created']} restaurants created "
             f"({counts['restaurants_updated']} updated), "
             f"{counts['menu_items_created']} menu items created "
-            f"({counts['menu_items_updated']} updated)."
+            f"({counts['menu_items_updated']} updated), "
+            f"{counts['reviews_created']} reviews created, "
+            f"{counts['parking_slots_created']} parking slots created."
         )
     finally:
         await engine.dispose()

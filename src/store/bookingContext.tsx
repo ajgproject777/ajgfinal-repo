@@ -61,6 +61,8 @@ interface BackendBookingOut {
   rejection_reason?: string | null;
   order_status?: string | null;
   total_amount: number;
+  has_review?: boolean;
+  parking_slot_code?: string | null;
   items: BackendBookingItemOut[];
   created_at: string;
   updated_at: string;
@@ -111,6 +113,8 @@ function mapBackendBooking(b: BackendBookingOut): Booking {
       quantity: item.quantity,
     })),
     totalAmount: b.total_amount,
+    hasReview: Boolean(b.has_review),
+    parkingSlotCode: b.parking_slot_code ?? null,
     status: normalizeBookingStatus(b.status),
     createdAt: b.created_at,
     isSimulated: false,
@@ -134,6 +138,8 @@ interface BookingContextType {
   refreshBookings: () => Promise<void>;
   createBooking: (input: NewBookingInput) => Promise<Booking>;
   cancelBooking: (id: string) => Promise<boolean>;
+  markBookingReviewed: (id: string) => void;
+  assignBookingParkingSlot: (id: string, slotCode: string) => void;
   getBookingById: (id: string) => Booking | undefined;
 
   // Discovered restaurants & Active Route
@@ -357,6 +363,22 @@ export function BookingProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
+  const markBookingReviewed = (id: string) => {
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === id || b.bookingRef === id ? { ...b, hasReview: true } : b
+      )
+    );
+  };
+
+  const assignBookingParkingSlot = (id: string, slotCode: string) => {
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === id || b.bookingRef === id ? { ...b, parkingSlotCode: slotCode } : b
+      )
+    );
+  };
+
   const getBookingById = (id: string): Booking | undefined => {
     return bookings.find((b) => b.id === id || b.bookingRef === id);
   };
@@ -388,6 +410,8 @@ export function BookingProvider({ children }: { children: ReactNode }) {
         refreshBookings,
         createBooking,
         cancelBooking,
+        markBookingReviewed,
+        assignBookingParkingSlot,
         getBookingById,
         discoveredRestaurants,
         setDiscoveredRestaurants,

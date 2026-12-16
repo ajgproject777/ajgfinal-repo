@@ -21,7 +21,7 @@ import {
 } from '../services/tokenStorage';
 import { DEMO_MODE } from '../config';
 
-export type UserRole = 'traveller' | 'owner';
+export type UserRole = 'traveller' | 'owner' | 'security';
 
 export interface AppUser extends AuthUser {
   role: UserRole;
@@ -79,7 +79,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(null);
           return;
         }
-        const resolvedRole: UserRole = me.role === 'owner' ? 'owner' : 'traveller';
+        const resolvedRole: UserRole =
+          me.role === 'security'
+            ? 'security'
+            : me.role === 'owner'
+              ? 'owner'
+              : 'traveller';
         const appUser: AppUser = {
           ...me,
           role: resolvedRole,
@@ -106,9 +111,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const resolvedRole: UserRole = DEMO_MODE
       ? selectedRole
-      : authResult.role === 'owner'
-        ? 'owner'
-        : 'traveller';
+      : authResult.role === 'security'
+        ? 'security'
+        : authResult.role === 'owner'
+          ? 'owner'
+          : 'traveller';
 
     const appUser: AppUser = {
       ...authResult,
@@ -153,7 +160,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ...(user || { name: '', email: '', role: selectedRole, isDemoSession: DEMO_MODE }),
       ...updatedFields,
       role:
-        updatedFields.role === 'owner' || updatedFields.role === 'traveller'
+        updatedFields.role === 'owner' ||
+        updatedFields.role === 'traveller' ||
+        updatedFields.role === 'security'
           ? updatedFields.role
           : user?.role ?? selectedRole,
       isDemoSession: DEMO_MODE,

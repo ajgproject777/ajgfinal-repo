@@ -1,9 +1,10 @@
 import secrets
 import uuid
 from datetime import datetime, timezone
-from typing import Dict, List
+from typing import Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import inspect as sa_inspect, select
+from sqlalchemy.exc import NoInspectionAvailable
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -19,6 +20,7 @@ from app.schemas.booking import (
     BookingOut,
     BookingRestaurantSummary,
 )
+from app.services.parking_service import apply_booking_lifecycle_to_slot
 
 router = APIRouter(prefix="/bookings", tags=["Bookings"])
 
@@ -41,8 +43,36 @@ def _serialize_booking(
     booking: Booking,
     restaurant: Restaurant,
     items: List[BookingItem],
+    *,
+    has_review: Optional[bool] = None,
+    parking_slot_code: Optional[str] = None,
 ) -> BookingOut:
     now = datetime.now(timezone.utc)
+    if has_review is None:
+        try:
+            state = sa_inspect(booking)
+            if "review" in state.unloaded:
+                resolved_has_review = False
+            else:
+                resolved_has_review = booking.review is not None
+        except NoInspectionAvailable:
+            resolved_has_review = getattr(booking, "review", None) is not None
+    else:
+        resolved_has_review = has_review
+
+    if parking_slot_code is not None:
+        resolved_slot_code: Optional[str] = parking_slot_code
+    else:
+        try:
+            state = sa_inspect(booking)
+            if "parking_slot" in state.unloaded:
+                slot_obj = None
+            else:
+                slot_obj = booking.parking_slot
+        except NoInspectionAvailable:
+            slot_obj = getattr(booking, "parking_slot", None)
+        resolved_slot_code = getattr(slot_obj, "slot_code", None) if slot_obj else None
+
     return BookingOut(
         id=booking.id,
         booking_ref=booking.booking_ref,
@@ -57,6 +87,8 @@ def _serialize_booking(
         rejection_reason=booking.rejection_reason,
         order_status=booking.order_status,
         total_amount=booking.total_amount,
+        has_review=resolved_has_review,
+        parking_slot_code=resolved_slot_code,
         items=[BookingItemOut.model_validate(item) for item in items],
         created_at=booking.created_at or now,
         updated_at=booking.updated_at or now,
@@ -151,7 +183,7 @@ async def create_booking(
     await db.flush()
     await db.commit()
 
-    return _serialize_booking(new_booking, restaurant, booking_items)
+    return _serialize_booking(new_booking, restaurant, booking_items, has_review=False)
 
 
 @router.get(
@@ -165,7 +197,12 @@ async def list_my_bookings(
 ):
     stmt = (
         select(Booking)
-        .options(selectinload(Booking.restaurant), selectinload(Booking.items))
+        .options(
+            selectinload(Booking.restaurant),
+            selectinload(Booking.items),
+            selectinload(Booking.review),
+            selectinload(Booking.parking_slot),
+        )
         .where(Booking.user_id == current_user.id)
         .order_by(Booking.created_at.desc())
     )
@@ -188,7 +225,12 @@ async def get_booking(
 ):
     stmt = (
         select(Booking)
-        .options(selectinload(Booking.restaurant), selectinload(Booking.items))
+        .options(
+            selectinload(Booking.restaurant),
+            selectinload(Booking.items),
+            selectinload(Booking.review),
+            selectinload(Booking.parking_slot),
+        )
         .where(Booking.id == booking_id)
     )
     booking = (await db.execute(stmt)).scalar_one_or_none()
@@ -224,7 +266,12 @@ async def cancel_my_booking(
 ):
     stmt = (
         select(Booking)
-        .options(selectinload(Booking.restaurant), selectinload(Booking.items))
+        .options(
+            selectinload(Booking.restaurant),
+            selectinload(Booking.items),
+            selectinload(Booking.review),
+            selectinload(Booking.parking_slot),
+        )
         .where(Booking.id == booking_id)
     )
     booking = (await db.execute(stmt)).scalar_one_or_none()
@@ -246,10 +293,14 @@ async def cancel_my_booking(
             detail=f"Cannot cancel booking with status '{booking.status}'",
         )
 
+    now_utc = datetime.now(timezone.utc)
     booking.status = "cancelled"
     if booking.order_status is not None:
         booking.order_status = "cancelled"
-    booking.updated_at = datetime.now(timezone.utc)
+    booking.updated_at = now_utc
+
+    linked_slot = getattr(booking, "parking_slot", None)
+    apply_booking_lifecycle_to_slot(linked_slot, immediate=True, now=now_utc)
 
     await db.commit()
-    return _serialize_booking(booking, booking.restaurant, list(booking.items))
+    return _serialize_booking(booking, booking.restaurant, list(booking.items), parking_slot_code=None)

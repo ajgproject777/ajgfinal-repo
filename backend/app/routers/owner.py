@@ -6,12 +6,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.security import hash_password
 from app.dependencies import get_db, require_roles
 from app.models.booking import Booking
 from app.models.menu_item import MenuItem
+from app.models.parking_slot import ParkingSlot
 from app.models.restaurant import Restaurant
 from app.models.user import User
 from app.models.verification import RestaurantVerification
+from app.routers.parking import build_parking_summary
 from app.schemas.auth import MessageResponse
 from app.schemas.booking import BookingItemOut
 from app.schemas.owner import (
@@ -25,7 +28,16 @@ from app.schemas.owner import (
     OwnerRestaurantUpdateRequest,
     VerificationOut,
 )
+from app.schemas.parking import (
+    RestaurantParkingSummaryResponse,
+    SecurityStaffCreateRequest,
+    SecurityStaffResponse,
+)
 from app.schemas.restaurant import MenuItemOut
+from app.services.parking_service import (
+    apply_booking_lifecycle_to_slot,
+    reconcile_restaurant_parking,
+)
 
 router = APIRouter(prefix="/owner", tags=["Restaurant Owner"])
 
@@ -290,6 +302,7 @@ async def update_owner_booking_status(
             selectinload(Booking.restaurant),
             selectinload(Booking.user),
             selectinload(Booking.items),
+            selectinload(Booking.parking_slot),
         )
         .where(Booking.id == booking_id)
     )
@@ -304,6 +317,9 @@ async def update_owner_booking_status(
 
     action = data.action
     current_status = booking.status
+
+    now_utc = datetime.now(timezone.utc)
+    linked_slot = getattr(booking, "parking_slot", None)
 
     if action == "confirm":
         if current_status != "pending":
@@ -323,6 +339,7 @@ async def update_owner_booking_status(
             booking.rejection_reason = data.rejection_reason.strip()
         if booking.order_status is not None:
             booking.order_status = "cancelled"
+        apply_booking_lifecycle_to_slot(linked_slot, immediate=True, now=now_utc)
     elif action == "complete":
         if current_status != "confirmed":
             raise HTTPException(
@@ -330,6 +347,7 @@ async def update_owner_booking_status(
                 detail=f"Cannot complete booking in status '{current_status}'",
             )
         booking.status = "completed"
+        apply_booking_lifecycle_to_slot(linked_slot, immediate=False, now=now_utc)
     elif action == "cancel":
         if current_status not in ("pending", "confirmed"):
             raise HTTPException(
@@ -339,8 +357,9 @@ async def update_owner_booking_status(
         booking.status = "cancelled"
         if booking.order_status is not None:
             booking.order_status = "cancelled"
+        apply_booking_lifecycle_to_slot(linked_slot, immediate=True, now=now_utc)
 
-    booking.updated_at = datetime.now(timezone.utc)
+    booking.updated_at = now_utc
     await db.commit()
     return _serialize_owner_booking(booking)
 
@@ -362,6 +381,7 @@ async def update_owner_order_status(
             selectinload(Booking.restaurant),
             selectinload(Booking.user),
             selectinload(Booking.items),
+            selectinload(Booking.parking_slot),
         )
         .where(Booking.id == booking_id)
     )
@@ -519,3 +539,144 @@ async def delete_owner_menu_item(
     await db.delete(item)
     await db.commit()
     return MessageResponse(message="Menu item deleted successfully")
+
+
+@router.get(
+    "/parking",
+    response_model=RestaurantParkingSummaryResponse,
+    summary="Get live parking slot summary for an owned restaurant",
+)
+async def get_owner_parking(
+    restaurant_id: Optional[uuid.UUID] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    if restaurant_id is not None:
+        restaurant = await _get_owned_restaurant(restaurant_id, current_user, db)
+    else:
+        stmt = select(Restaurant)
+        if current_user.role != "admin":
+            stmt = stmt.where(Restaurant.owner_id == current_user.id)
+        stmt = stmt.order_by(Restaurant.created_at.desc())
+        restaurant = (await db.execute(stmt)).scalars().first()
+        if restaurant is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No restaurant found for this partner account",
+            )
+
+    reconciled = await reconcile_restaurant_parking(db, restaurant.id)
+    slots_stmt = (
+        select(ParkingSlot)
+        .options(selectinload(ParkingSlot.booking))
+        .where(ParkingSlot.restaurant_id == restaurant.id)
+    )
+    slots = list((await db.execute(slots_stmt)).scalars().all())
+    if reconciled:
+        await db.commit()
+
+    return build_parking_summary(
+        restaurant.id,
+        slots,
+        restaurant_name=restaurant.name,
+        include_booking_ref=True,
+    )
+
+
+@router.get(
+    "/staff",
+    response_model=List[SecurityStaffResponse],
+    summary="List security staff accounts assigned to the owner's restaurants",
+)
+async def list_owner_security_staff(
+    restaurant_id: Optional[uuid.UUID] = Query(default=None),
+    current_user: User = Depends(require_roles("owner", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    if restaurant_id is not None:
+        await _get_owned_restaurant(restaurant_id, current_user, db)
+        rest_stmt = select(Restaurant).where(Restaurant.id == restaurant_id)
+    else:
+        rest_stmt = select(Restaurant)
+        if current_user.role != "admin":
+            rest_stmt = rest_stmt.where(Restaurant.owner_id == current_user.id)
+
+    owned_restaurants = list((await db.execute(rest_stmt)).scalars().all())
+    if not owned_restaurants:
+        return []
+
+    rest_by_id = {r.id: r.name for r in owned_restaurants}
+    staff_stmt = (
+        select(User)
+        .where(
+            User.role == "security",
+            User.assigned_restaurant_id.in_(list(rest_by_id.keys())),
+        )
+        .order_by(User.created_at.desc())
+    )
+    staff_users = list((await db.execute(staff_stmt)).scalars().all())
+    return [
+        SecurityStaffResponse(
+            id=u.id,
+            name=u.name,
+            email=u.email,
+            role=u.role,
+            assigned_restaurant_id=u.assigned_restaurant_id,
+            restaurant_name=rest_by_id.get(u.assigned_restaurant_id)
+            if u.assigned_restaurant_id
+            else None,
+            created_at=u.created_at,
+        )
+        for u in staff_users
+    ]
+
+
+@router.post(
+    "/staff",
+    response_model=SecurityStaffResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a gate security staff login assigned to a verified owned restaurant",
+)
+async def create_owner_security_staff(
+    payload: SecurityStaffCreateRequest,
+    current_user: User = Depends(require_roles("owner", "admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    restaurant = await _get_owned_restaurant(payload.restaurant_id, current_user, db)
+    if restaurant.status != "verified":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your restaurant must be approved by an Admin before provisioning security staff.",
+        )
+
+    normalized_email = payload.email.lower().strip()
+    existing = (
+        await db.execute(select(User).where(User.email == normalized_email))
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email address already exists",
+        )
+
+    staff_user = User(
+        email=normalized_email,
+        password_hash=hash_password(payload.password),
+        name=payload.name.strip(),
+        role="security",
+        is_active=True,
+        assigned_restaurant_id=restaurant.id,
+    )
+    db.add(staff_user)
+    await db.flush()
+    await db.commit()
+
+    return SecurityStaffResponse(
+        id=staff_user.id,
+        name=staff_user.name,
+        email=staff_user.email,
+        role=staff_user.role,
+        assigned_restaurant_id=staff_user.assigned_restaurant_id,
+        restaurant_name=restaurant.name,
+        created_at=staff_user.created_at,
+    )

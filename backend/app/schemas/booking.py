@@ -60,6 +60,8 @@ class BookingOut(BaseModel):
     rejection_reason: Optional[str] = None
     order_status: Optional[str] = None
     total_amount: int
+    has_review: bool = False
+    parking_slot_code: Optional[str] = None
     items: List[BookingItemOut] = []
     created_at: datetime
     updated_at: datetime

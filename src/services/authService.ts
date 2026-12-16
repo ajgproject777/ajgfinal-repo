@@ -7,7 +7,8 @@ export type AuthUser = {
   name: string;
   email: string;
   phone?: string | null;
-  role?: 'traveller' | 'owner' | 'admin';
+  role?: 'traveller' | 'owner' | 'security' | 'admin';
+  assignedRestaurantId?: string | null;
 };
 
 export type RegisterInput = {
@@ -56,6 +57,7 @@ interface BackendUserResponse {
   name: string;
   role: string;
   phone?: string | null;
+  assigned_restaurant_id?: string | null;
   is_active: boolean;
   created_at: string;
 }
@@ -68,13 +70,16 @@ function mapBackendUser(user: BackendUserResponse): AuthUser {
       ? 'admin'
       : user.role === 'owner'
         ? 'owner'
-        : 'traveller';
+        : user.role === 'security'
+          ? 'security'
+          : 'traveller';
   return {
     id: user.id,
     name: user.name,
     email: user.email,
     phone: user.phone ?? null,
     role,
+    assignedRestaurantId: user.assigned_restaurant_id ?? null,
   };
 }
 

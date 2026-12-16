@@ -13,6 +13,7 @@ import { OverviewPage } from './pages/OverviewPage';
 import { ReservationsPage } from './pages/ReservationsPage';
 import { OrdersPage } from './pages/OrdersPage';
 import { MenuPage } from './pages/MenuPage';
+import { ReviewsPage } from './pages/ReviewsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SettingsPage } from './pages/SettingsPage';
 
@@ -176,6 +177,7 @@ const DashboardContent: React.FC<{ user: OwnerUser; onSignOut: () => void }> = (
           {currentPage === 'reservations' && <ReservationsPage />}
           {currentPage === 'orders' && <OrdersPage />}
           {currentPage === 'menu' && <MenuPage />}
+          {currentPage === 'reviews' && <ReviewsPage />}
           {currentPage === 'profile' && <ProfilePage />}
           {currentPage === 'settings' && <SettingsPage user={user} onSignOut={onSignOut} />}
         </main>

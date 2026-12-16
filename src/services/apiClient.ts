@@ -6,10 +6,21 @@ import {
   setTokens,
 } from './tokenStorage';
 
+export type ApiErrorType =
+  | 'tunnel_unavailable'
+  | 'bad_gateway'
+  | 'timeout'
+  | 'network_unreachable'
+  | 'auth_error'
+  | 'validation_error'
+  | 'server_error';
+
 export interface ApiResponse<T = any> {
   data: T | null;
   error: string | null;
   status: number;
+  errorType?: ApiErrorType;
+  targetUrl: string;
 }
 
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
@@ -43,7 +54,10 @@ function notifyUnauthorized(): void {
  */
 export function formatFastApiError(payload: any, fallback: string): string {
   if (!payload) return fallback;
-  const detail = payload.detail ?? payload.message;
+  if (typeof payload === 'string' && payload.trim()) {
+    return payload.trim();
+  }
+  const detail = Array.isArray(payload) ? payload : payload.detail ?? payload.message;
   if (typeof detail === 'string' && detail.trim()) {
     return detail.trim();
   }
@@ -57,14 +71,82 @@ export function formatFastApiError(payload: any, fallback: string): string {
             : '';
           return loc ? `${loc}: ${entry.msg}` : entry.msg;
         }
-        return '';
+        if (entry && typeof entry === 'object') {
+          try {
+            return JSON.stringify(entry);
+          } catch {
+            return '';
+          }
+        }
+        return entry != null ? String(entry) : '';
       })
       .filter(Boolean);
     if (messages.length > 0) {
       return messages.join('; ');
     }
   }
+  if (detail && typeof detail === 'object') {
+    if (typeof detail.msg === 'string' && detail.msg.trim()) {
+      return detail.msg.trim();
+    }
+    try {
+      return JSON.stringify(detail);
+    } catch {
+      return fallback;
+    }
+  }
   return fallback;
+}
+
+function getTunnelBypassHeaders(): Record<string, string> {
+  return API_BASE_URL.toLowerCase().includes('loca.lt')
+    ? { 'Bypass-Tunnel-Reminder': 'true' }
+    : {};
+}
+
+function classifyHttpError(
+  status: number,
+  rawText: string,
+  parsedJson: any,
+  tunnelStatusHeader: string
+): { errorType: ApiErrorType; error: string } {
+  const combinedHint = `${tunnelStatusHeader} ${rawText}`.toLowerCase();
+
+  if (status === 503 || combinedHint.includes('tunnel unavailable')) {
+    return {
+      errorType: 'tunnel_unavailable',
+      error: `Tunnel Unavailable (503) at ${API_BASE_URL} — the localtunnel URL expired or disconnected. Restart the tunnel and update EXPO_PUBLIC_API_BASE_URL.`,
+    };
+  }
+
+  if (status === 502 || combinedHint.includes('bad gateway')) {
+    return {
+      errorType: 'bad_gateway',
+      error: `Bad Gateway (502) at ${API_BASE_URL} — tunnel is active, but FastAPI is not running on port 8000.`,
+    };
+  }
+
+  if (status === 408) {
+    return {
+      errorType: 'timeout',
+      error: `Connection timed out reaching ${API_BASE_URL}. Verify phone and Mac are on the same Wi-Fi (or use an active tunnel) and port 8000 is open.`,
+    };
+  }
+
+  const fallback = rawText.trim() || `Request failed with status ${status}`;
+  const formatted = parsedJson
+    ? formatFastApiError(parsedJson, fallback)
+    : fallback;
+
+  if (status === 401 || status === 403) {
+    return { errorType: 'auth_error', error: formatted };
+  }
+
+  if (status === 422) {
+    return { errorType: 'validation_error', error: formatted };
+  }
+
+  return { errorType: 'server_error', error: formatted };
 }
 
 let refreshPromise: Promise<string | null> | null = null;
@@ -85,6 +167,7 @@ async function refreshAccessTokenSingleFlight(): Promise<string | null> {
           headers: {
             Accept: 'application/json',
             'Content-Type': 'application/json',
+            ...getTunnelBypassHeaders(),
           },
           body: JSON.stringify({ refresh_token: refreshToken }),
           signal: controller.signal,
@@ -148,6 +231,7 @@ async function performRequest<T = any>(
   const requestHeaders: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
+    ...getTunnelBypassHeaders(),
     ...(headers as Record<string, string>),
   };
 
@@ -189,26 +273,41 @@ async function performRequest<T = any>(
     const status = response.status;
     let data: T | null = null;
     let error: string | null = null;
+    let errorType: ApiErrorType | undefined;
 
-    const contentType = response.headers.get('content-type');
-    if (contentType && contentType.includes('application/json')) {
-      const json = await response.json();
-      if (response.ok) {
-        data = json;
-      } else {
-        error = formatFastApiError(
-          json,
-          `Request failed with status ${status}`
-        );
-      }
-    } else {
-      const text = await response.text();
-      if (!response.ok) {
-        error = text || `Request failed with status ${status}`;
+    const rawText = await response.text();
+    const contentType = response.headers.get('content-type') || '';
+    const tunnelStatusHeader = response.headers.get('x-localtunnel-status') || '';
+    let parsedJson: any = null;
+
+    if (rawText && (contentType.includes('application/json') || rawText.trim().startsWith('{') || rawText.trim().startsWith('['))) {
+      try {
+        parsedJson = JSON.parse(rawText);
+      } catch {
+        parsedJson = null;
       }
     }
 
-    return { data, error, status };
+    if (response.ok) {
+      data = parsedJson !== null ? parsedJson : ((rawText || null) as T | null);
+    } else {
+      const classified = classifyHttpError(
+        status,
+        rawText,
+        parsedJson,
+        tunnelStatusHeader
+      );
+      errorType = classified.errorType;
+      error = classified.error;
+    }
+
+    return {
+      data,
+      error,
+      status,
+      ...(errorType ? { errorType } : {}),
+      targetUrl: API_BASE_URL,
+    };
   } catch (err: any) {
     clearTimeout(timer);
     const isTimeout = err?.name === 'AbortError';
@@ -221,11 +320,13 @@ async function performRequest<T = any>(
     return {
       data: null,
       error: isTimeout
-        ? `Request timed out reaching ${API_BASE_URL}. Check Wi-Fi and backend server.`
+        ? `Connection timed out reaching ${API_BASE_URL}. Verify phone and Mac are on the same Wi-Fi (or use an active tunnel) and port 8000 is open.`
         : isNetworkError
-          ? `Cannot reach DineGo server at ${API_BASE_URL}. Check Wi-Fi and backend server.`
+          ? `Cannot reach server at ${API_BASE_URL}. Check Wi-Fi/hotspot or tunnel URL in .env.`
           : `${rawMsg} (${API_BASE_URL})`,
       status: isTimeout ? 408 : 0,
+      errorType: isTimeout ? 'timeout' : 'network_unreachable',
+      targetUrl: API_BASE_URL,
     };
   }
 }

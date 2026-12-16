@@ -43,6 +43,7 @@ export default function RootLayout() {
             <Stack.Screen name="reservation/[id]" options={{ headerShown: false }} />
             <Stack.Screen name="booking/confirmation" options={{ headerShown: false, gestureEnabled: false }} />
             <Stack.Screen name="owner/dashboard" options={{ headerShown: false }} />
+            <Stack.Screen name="security/parking" options={{ headerShown: false }} />
           </Stack>
         </BookingProvider>
       </AuthProvider>

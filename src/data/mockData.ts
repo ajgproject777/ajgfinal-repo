@@ -61,6 +61,8 @@ export interface Booking {
   orderStatus?: string | null;
   items: CartItem[];
   totalAmount: number;
+  hasReview?: boolean;
+  parkingSlotCode?: string | null;
   status: BookingStatus;
   createdAt: string;
   isSimulated: boolean;

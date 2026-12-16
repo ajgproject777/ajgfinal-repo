@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   View,
   Text,
   StyleSheet,
@@ -8,12 +9,23 @@ import {
   ScrollView,
   Pressable,
   Linking,
+  Modal,
   Platform,
+  TextInput,
 } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchRestaurantById } from '../../services/restaurantService';
+import {
+  fetchRestaurantReviews,
+  RestaurantReviewsData,
+  submitReview,
+} from '../../services/reviewService';
+import {
+  fetchRestaurantParking,
+  RestaurantParkingSummary,
+} from '../../services/parkingService';
 import { RestaurantData } from '../../data/mockData';
 import { useBooking } from '../../store/bookingContext';
 import { colors, radius, spacing, typography } from '../../theme/tokens';
@@ -24,17 +36,43 @@ export default function RestaurantDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const restaurantId = id || 'sample-1';
   const [restaurant, setRestaurant] = useState<RestaurantData | undefined>(undefined);
+  const [reviewsData, setReviewsData] = useState<RestaurantReviewsData | null>(null);
+  const [parkingSummary, setParkingSummary] = useState<RestaurantParkingSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [reviewModalVisible, setReviewModalVisible] = useState(false);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewError, setReviewError] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
   const { getCartSummary } = useBooking();
+
+  const refreshDetailsAndReviews = async () => {
+    const [restRes, revRes, parkRes] = await Promise.all([
+      fetchRestaurantById(restaurantId),
+      fetchRestaurantReviews(restaurantId).catch(() => null),
+      fetchRestaurantParking(restaurantId).catch(() => null),
+    ]);
+    setRestaurant(restRes);
+    setReviewsData(revRes);
+    setParkingSummary(parkRes);
+  };
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setLoadError('');
-    fetchRestaurantById(restaurantId)
-      .then((data) => {
-        if (active) setRestaurant(data);
+    Promise.all([
+      fetchRestaurantById(restaurantId),
+      fetchRestaurantReviews(restaurantId).catch(() => null),
+      fetchRestaurantParking(restaurantId).catch(() => null),
+    ])
+      .then(([data, revData, parkData]) => {
+        if (active) {
+          setRestaurant(data);
+          setReviewsData(revData);
+          setParkingSummary(parkData);
+        }
       })
       .catch((err) => {
         if (active) {
@@ -48,6 +86,38 @@ export default function RestaurantDetailsScreen() {
       active = false;
     };
   }, [restaurantId]);
+
+  const openWriteReviewModal = () => {
+    setReviewRating(5);
+    setReviewComment('');
+    setReviewError('');
+    setReviewModalVisible(true);
+  };
+
+  const handleSubmitWalkInReview = async () => {
+    if (!restaurant || submittingReview) return;
+    if (reviewComment.trim().length < 5) {
+      setReviewError('Please write at least 5 characters sharing your experience.');
+      return;
+    }
+
+    setSubmittingReview(true);
+    setReviewError('');
+    try {
+      await submitReview({
+        restaurantId: restaurant.id,
+        rating: reviewRating,
+        comment: reviewComment.trim(),
+      });
+      setReviewModalVisible(false);
+      await refreshDetailsAndReviews();
+      Alert.alert('Review Published', 'Thank you! AI Sentiment Insights have been updated.');
+    } catch (err) {
+      setReviewError(err instanceof Error ? err.message : 'Could not submit review.');
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
 
   const cartSummary = restaurant ? getCartSummary(restaurant.id) : { count: 0, subtotal: 0 };
 
@@ -191,6 +261,21 @@ export default function RestaurantDetailsScreen() {
             </View>
           </View>
 
+          {parkingSummary && parkingSummary.totalSlots > 0 && (
+            <View style={styles.parkingBanner}>
+              <Ionicons
+                name="car-outline"
+                size={16}
+                color={parkingSummary.vacantSlots > 0 ? colors.success : colors.error}
+              />
+              <Text style={styles.parkingBannerText}>
+                {parkingSummary.vacantSlots > 0
+                  ? `Live Parking: ${parkingSummary.vacantSlots}/${parkingSummary.totalSlots} slots vacant (Reserve after booking confirmation)`
+                  : `Parking Full (${parkingSummary.occupiedSlots} occupied, ${parkingSummary.reservedSlots} reserved)`}
+              </Text>
+            </View>
+          )}
+
           {/* Corridor & Address Card */}
           <View style={styles.cardInfo}>
             <View style={styles.infoLine}>
@@ -292,6 +377,109 @@ export default function RestaurantDetailsScreen() {
             </View>
           )}
 
+          {/* AI Sentiment Insights Card */}
+          {reviewsData && (
+            <View style={styles.aiInsightsCard}>
+              <View style={styles.aiInsightsHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Ionicons name="sparkles" size={16} color={colors.brandPrimary} />
+                  <Text style={styles.sectionHeader}>AI Sentiment Insights</Text>
+                </View>
+                <View style={styles.emotionTag}>
+                  <Text style={styles.emotionTagText}>
+                    {reviewsData.summary.dominantEmotion.toUpperCase()}
+                  </Text>
+                </View>
+              </View>
+
+              {(
+                [
+                  { label: 'Food', value: reviewsData.summary.food, color: '#FF6B35' },
+                  { label: 'Service', value: reviewsData.summary.service, color: '#6EE7B7' },
+                  { label: 'Ambience', value: reviewsData.summary.ambience, color: '#7BD0FF' },
+                  { label: 'Value', value: reviewsData.summary.value, color: '#FCD34D' },
+                ] as const
+              ).map((metric) => {
+                const pct = Math.round(metric.value * 100);
+                return (
+                  <View key={metric.label} style={styles.aspectBarRow}>
+                    <View style={styles.aspectBarLabelRow}>
+                      <Text style={styles.aspectBarLabel}>{metric.label}</Text>
+                      <Text style={[styles.aspectBarPct, { color: metric.color }]}>{pct}%</Text>
+                    </View>
+                    <View style={styles.aspectBarTrack}>
+                      <View
+                        style={[
+                          styles.aspectBarFill,
+                          { width: `${pct}%`, backgroundColor: metric.color },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
+          {/* Verified & Diner Reviews (always visible with Write a Review) */}
+          <View style={styles.section}>
+            <View style={styles.dishesHeaderRow}>
+              <Text style={styles.sectionHeader}>
+                Verified & Diner Reviews ({reviewsData?.reviews.length ?? 0})
+              </Text>
+              <Pressable
+                style={styles.writeReviewBtn}
+                onPress={openWriteReviewModal}
+                accessibilityRole="button"
+                accessibilityLabel="Write a review"
+              >
+                <Ionicons name="create-outline" size={14} color={colors.onBrand} />
+                <Text style={styles.writeReviewBtnText}>Write a Review</Text>
+              </Pressable>
+            </View>
+
+            {!reviewsData || reviewsData.reviews.length === 0 ? (
+              <View style={styles.emptyReviewsBox}>
+                <Text style={styles.emptyReviewsText}>
+                  No reviews yet. Be the first diner to share your experience!
+                </Text>
+              </View>
+            ) : (
+              reviewsData.reviews.map((rev) => (
+                <View key={rev.id} style={styles.reviewCard}>
+                  <View style={styles.reviewTopRow}>
+                    <View style={styles.reviewerNameWrap}>
+                      <Text style={styles.reviewerName}>{rev.reviewerName}</Text>
+                      <View
+                        style={[
+                          styles.visitBadge,
+                          rev.isVerifiedVisit ? styles.visitBadgeVerified : styles.visitBadgeDiner,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.visitBadgeText,
+                            rev.isVerifiedVisit ? styles.visitBadgeTextVerified : styles.visitBadgeTextDiner,
+                          ]}
+                        >
+                          {rev.isVerifiedVisit ? 'Verified Visit ✓' : 'Diner Review'}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.reviewRatingPill}>
+                      <Ionicons name="star" size={12} color="#FCD34D" />
+                      <Text style={styles.reviewRatingText}>{rev.rating}.0</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.reviewDate}>
+                    {rev.createdAt ? rev.createdAt.slice(0, 10) : ''} · Emotion: {rev.dominantEmotion}
+                  </Text>
+                  <Text style={styles.reviewComment}>{rev.comment}</Text>
+                </View>
+              ))
+            )}
+          </View>
+
           {/* Sample Mode Notice */}
           {DEMO_MODE && (
             <View style={styles.noticeBox}>
@@ -331,6 +519,75 @@ export default function RestaurantDetailsScreen() {
           {isRestaurantOpen && <Ionicons name="arrow-forward" size={16} color={colors.onBrand} />}
         </Pressable>
       </View>
+
+      {/* Write a Review Modal */}
+      <Modal
+        visible={reviewModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setReviewModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Review {restaurant.name}</Text>
+            <Text style={styles.modalSubtitle}>
+              Visited as a walk-in diner? Rate your meal and help travellers discover great stops.
+            </Text>
+
+            <View style={styles.starRow}>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <Pressable
+                  key={star}
+                  onPress={() => setReviewRating(star)}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Rate ${star} stars`}
+                >
+                  <Ionicons
+                    name={star <= reviewRating ? 'star' : 'star-outline'}
+                    size={30}
+                    color={star <= reviewRating ? '#FCD34D' : colors.mutedForeground}
+                  />
+                </Pressable>
+              ))}
+            </View>
+
+            <TextInput
+              style={styles.reviewInput}
+              value={reviewComment}
+              onChangeText={(v) => {
+                setReviewComment(v);
+                setReviewError('');
+              }}
+              placeholder="Share feedback on food quality, service speed, ambience, and value..."
+              placeholderTextColor={colors.mutedForeground}
+              multiline
+              maxLength={1000}
+            />
+
+            {!!reviewError && <Text style={styles.reviewErrorText}>{reviewError}</Text>}
+
+            <View style={styles.modalActions}>
+              <Pressable
+                style={styles.modalCancelBtn}
+                onPress={() => setReviewModalVisible(false)}
+                disabled={submittingReview}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.modalSubmitBtn, submittingReview && { opacity: 0.6 }]}
+                onPress={() => void handleSubmitWalkInReview()}
+                disabled={submittingReview}
+              >
+                <Text style={styles.modalSubmitText}>
+                  {submittingReview ? 'Submitting…' : 'Submit Review'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -712,5 +969,252 @@ const styles = StyleSheet.create({
     color: colors.onBrand,
     fontFamily: typography.fontFamily.bold,
     fontSize: typography.fontSize.sm,
+  },
+  aiInsightsCard: {
+    backgroundColor: colors.surfaceLow,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    gap: spacing.sm,
+  },
+  aiInsightsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  emotionTag: {
+    backgroundColor: 'rgba(123, 208, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(123, 208, 255, 0.3)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+  },
+  emotionTagText: {
+    fontSize: 10,
+    fontFamily: typography.fontFamily.bold,
+    color: colors.partnerAccent,
+    letterSpacing: 0.5,
+  },
+  aspectBarRow: {
+    gap: 4,
+  },
+  aspectBarLabelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  aspectBarLabel: {
+    fontSize: typography.fontSize.xs,
+    fontFamily: typography.fontFamily.semiBold,
+    color: colors.secondaryForeground,
+  },
+  aspectBarPct: {
+    fontSize: typography.fontSize.xs,
+    fontFamily: typography.fontFamily.bold,
+  },
+  aspectBarTrack: {
+    height: 7,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMid,
+    overflow: 'hidden',
+  },
+  aspectBarFill: {
+    height: '100%',
+    borderRadius: radius.pill,
+  },
+  emptyReviewsBox: {
+    backgroundColor: colors.surfaceLow,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    padding: spacing.md,
+  },
+  emptyReviewsText: {
+    fontSize: typography.fontSize.xs,
+    color: colors.mutedForeground,
+  },
+  reviewCard: {
+    backgroundColor: colors.surfaceLow,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    padding: spacing.md,
+    gap: 4,
+  },
+  reviewTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  reviewerNameWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  reviewerName: {
+    fontSize: typography.fontSize.sm,
+    fontFamily: typography.fontFamily.bold,
+    color: colors.foreground,
+  },
+  visitBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  visitBadgeVerified: {
+    backgroundColor: 'rgba(110, 231, 183, 0.14)',
+    borderColor: 'rgba(110, 231, 183, 0.35)',
+  },
+  visitBadgeDiner: {
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: colors.borderSubtle,
+  },
+  visitBadgeText: {
+    fontSize: 9,
+    fontFamily: typography.fontFamily.bold,
+  },
+  visitBadgeTextVerified: {
+    color: colors.success,
+  },
+  visitBadgeTextDiner: {
+    color: colors.secondaryForeground,
+  },
+  writeReviewBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.brandPrimary,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+  },
+  writeReviewBtnText: {
+    fontSize: 11,
+    fontFamily: typography.fontFamily.bold,
+    color: colors.onBrand,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  modalCard: {
+    backgroundColor: colors.surfaceLow,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  modalTitle: {
+    fontSize: typography.fontSize.lg,
+    fontFamily: typography.fontFamily.bold,
+    color: colors.foreground,
+  },
+  modalSubtitle: {
+    fontSize: typography.fontSize.xs,
+    color: colors.mutedForeground,
+    lineHeight: 17,
+  },
+  starRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 12,
+    paddingVertical: spacing.sm,
+  },
+  reviewInput: {
+    backgroundColor: colors.surfaceMid,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    color: colors.foreground,
+    padding: spacing.md,
+    minHeight: 90,
+    textAlignVertical: 'top',
+    fontSize: typography.fontSize.sm,
+  },
+  reviewErrorText: {
+    color: colors.error,
+    fontSize: typography.fontSize.xs,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: spacing.xs,
+  },
+  modalCancelBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+  },
+  modalCancelText: {
+    color: colors.secondaryForeground,
+    fontSize: typography.fontSize.xs,
+    fontFamily: typography.fontFamily.semiBold,
+  },
+  modalSubmitBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: radius.md,
+    backgroundColor: colors.brandPrimary,
+  },
+  modalSubmitText: {
+    color: colors.onBrand,
+    fontSize: typography.fontSize.xs,
+    fontFamily: typography.fontFamily.bold,
+  },
+  reviewRatingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(252, 211, 77, 0.12)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: radius.xs,
+  },
+  reviewRatingText: {
+    fontSize: 11,
+    fontFamily: typography.fontFamily.bold,
+    color: '#FCD34D',
+  },
+  reviewDate: {
+    fontSize: 10,
+    color: colors.mutedForeground,
+  },
+  reviewComment: {
+    fontSize: typography.fontSize.xs,
+    color: colors.secondaryForeground,
+    lineHeight: 18,
+    marginTop: 2,
+  },
+  parkingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(52, 211, 153, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(52, 211, 153, 0.22)',
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 9,
+    marginBottom: spacing.md,
+  },
+  parkingBannerText: {
+    flex: 1,
+    fontSize: typography.fontSize.xs,
+    fontFamily: typography.fontFamily.medium,
+    color: colors.foreground,
   },
 });

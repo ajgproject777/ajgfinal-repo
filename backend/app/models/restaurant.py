@@ -9,6 +9,8 @@ if TYPE_CHECKING:
     from app.models.user import User
     from app.models.menu_item import MenuItem
     from app.models.booking import Booking
+    from app.models.review import Review
+    from app.models.parking_slot import ParkingSlot
 
 
 class Restaurant(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -58,8 +60,21 @@ class Restaurant(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     amenities: Mapped[List[str]] = mapped_column(JSONB, default=list, nullable=False)
     is_open: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
+    # Precomputed Phase 7 AI Recommendation & Sentiment scores
+    ai_absa_food: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
+    ai_absa_service: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
+    ai_absa_ambience: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
+    ai_absa_value: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
+    ai_nrc_score: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
+    ai_liwc_score: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
+    ai_dominant_emotion: Mapped[str] = mapped_column(String(32), default="neutral", nullable=False)
+
     # Relationships
-    owner: Mapped["User"] = relationship("User", back_populates="restaurants")
+    owner: Mapped["User"] = relationship(
+        "User",
+        back_populates="restaurants",
+        foreign_keys=[owner_id],
+    )
     menu_items: Mapped[List["MenuItem"]] = relationship(
         "MenuItem",
         back_populates="restaurant",
@@ -68,6 +83,16 @@ class Restaurant(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     bookings: Mapped[List["Booking"]] = relationship(
         "Booking",
         back_populates="restaurant",
+    )
+    reviews: Mapped[List["Review"]] = relationship(
+        "Review",
+        back_populates="restaurant",
+        cascade="all, delete-orphan",
+    )
+    parking_slots: Mapped[List["ParkingSlot"]] = relationship(
+        "ParkingSlot",
+        back_populates="restaurant",
+        cascade="all, delete-orphan",
     )
 
     def __repr__(self) -> str:

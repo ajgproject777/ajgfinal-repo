@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   User,
   Bell,
@@ -8,8 +8,19 @@ import {
   Smartphone,
   Mail,
   Volume2,
+  Car,
+  Shield,
+  UserPlus,
+  RefreshCw,
 } from 'lucide-react';
 import { useDashboard } from '../store/DashboardContext';
+import {
+  createOwnerStaff,
+  fetchOwnerParking,
+  fetchOwnerStaff,
+  type OwnerParkingSummary,
+  type SecurityStaffMember,
+} from '../services/parkingService';
 import type { OwnerUser } from '../types';
 
 interface SettingsPageProps {
@@ -29,9 +40,71 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, onSignOut }) =
   const [bufferTime, setBufferTime] = useState('15');
   const [proximityRadius, setProximityRadius] = useState('15');
 
+  // Parking & Gate Security state
+  const activeRestaurantId = state.profile?.id ?? null;
+  const [parkingSummary, setParkingSummary] = useState<OwnerParkingSummary | null>(null);
+  const [staffList, setStaffList] = useState<SecurityStaffMember[]>([]);
+  const [loadingParkingStaff, setLoadingParkingStaff] = useState(false);
+  const [staffName, setStaffName] = useState('');
+  const [staffEmail, setStaffEmail] = useState('');
+  const [staffPassword, setStaffPassword] = useState('');
+  const [creatingStaff, setCreatingStaff] = useState(false);
+  const [staffError, setStaffError] = useState<string | null>(null);
+
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3000);
+  };
+
+  const loadParkingAndStaff = useCallback(async () => {
+    if (!activeRestaurantId) return;
+    setLoadingParkingStaff(true);
+    setStaffError(null);
+    try {
+      const [parkRes, staffRes] = await Promise.all([
+        fetchOwnerParking(activeRestaurantId),
+        fetchOwnerStaff(activeRestaurantId),
+      ]);
+      setParkingSummary(parkRes);
+      setStaffList(staffRes);
+    } catch (err) {
+      setStaffError(err instanceof Error ? err.message : 'Could not load parking & staff data.');
+    } finally {
+      setLoadingParkingStaff(false);
+    }
+  }, [activeRestaurantId]);
+
+  useEffect(() => {
+    void loadParkingAndStaff();
+  }, [loadParkingAndStaff]);
+
+  const handleCreateSecurityStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeRestaurantId || creatingStaff) return;
+    if (!staffName.trim() || !staffEmail.trim() || staffPassword.length < 8) {
+      setStaffError('Provide staff name, valid email, and password (at least 8 characters).');
+      return;
+    }
+
+    setCreatingStaff(true);
+    setStaffError(null);
+    try {
+      const created = await createOwnerStaff({
+        name: staffName.trim(),
+        email: staffEmail.trim(),
+        password: staffPassword,
+        restaurant_id: activeRestaurantId,
+      });
+      setStaffList((prev) => [created, ...prev]);
+      setStaffName('');
+      setStaffEmail('');
+      setStaffPassword('');
+      showToast(`Gate Security account created for ${created.email}`);
+    } catch (err) {
+      setStaffError(err instanceof Error ? err.message : 'Could not create security staff account.');
+    } finally {
+      setCreatingStaff(false);
+    }
   };
 
   const handleSavePreferences = () => {
@@ -328,6 +401,281 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ user, onSignOut }) =
           >
             <Check size={15} /> Save Preferences
           </button>
+        </div>
+      </div>
+
+      {/* Parking & Gate Security */}
+      <div
+        style={{
+          backgroundColor: 'var(--bg-secondary)',
+          border: '1px solid var(--border-color)',
+          borderRadius: 14,
+          padding: '1.5rem',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem',
+            flexWrap: 'wrap',
+            marginBottom: '1rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.95rem', fontWeight: 700 }}>
+            <Car size={17} color="#34D399" />
+            <span>Parking &amp; Gate Security</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadParkingAndStaff()}
+            disabled={loadingParkingStaff || !activeRestaurantId}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              padding: '0.4rem 0.75rem',
+              borderRadius: 8,
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              backgroundColor: 'var(--bg-card)',
+              color: 'var(--text-primary)',
+              border: '1px solid var(--border-color)',
+              cursor: 'pointer',
+              opacity: loadingParkingStaff ? 0.6 : 1,
+            }}
+          >
+            <RefreshCw size={13} /> {loadingParkingStaff ? 'Refreshing...' : 'Refresh Slots'}
+          </button>
+        </div>
+
+        {/* Live Parking Slot Overview */}
+        {parkingSummary ? (
+          <div style={{ marginBottom: '1.5rem' }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
+                gap: '0.65rem',
+                marginBottom: '0.85rem',
+              }}
+            >
+              {[
+                { label: 'Total Slots', value: parkingSummary.total_slots, color: 'var(--text-primary)' },
+                { label: 'Vacant', value: parkingSummary.vacant_slots, color: '#34D399' },
+                { label: 'Reserved', value: parkingSummary.reserved_slots, color: '#F59E0B' },
+                { label: 'Occupied', value: parkingSummary.occupied_slots, color: '#EF4444' },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  style={{
+                    backgroundColor: 'var(--bg-card)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 10,
+                    padding: '0.75rem 0.9rem',
+                  }}
+                >
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{stat.label}</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: stat.color, marginTop: '0.15rem' }}>
+                    {stat.value}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+              {parkingSummary.slots.map((slot) => {
+                const badgeColor =
+                  slot.status === 'vacant'
+                    ? '#34D399'
+                    : slot.status === 'reserved'
+                    ? '#F59E0B'
+                    : '#EF4444';
+                const badgeBg =
+                  slot.status === 'vacant'
+                    ? 'rgba(52,211,153,0.1)'
+                    : slot.status === 'reserved'
+                    ? 'rgba(245,158,11,0.12)'
+                    : 'rgba(239,68,68,0.12)';
+                return (
+                  <div
+                    key={slot.id}
+                    title={slot.booking_ref ? `Booking: ${slot.booking_ref}` : slot.status}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      padding: '0.4rem 0.7rem',
+                      borderRadius: 8,
+                      backgroundColor: badgeBg,
+                      border: `1px solid ${badgeColor}44`,
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      color: badgeColor,
+                    }}
+                  >
+                    <span>{slot.slot_code}</span>
+                    <span style={{ fontSize: '0.7rem', fontWeight: 600, textTransform: 'capitalize' }}>
+                      {slot.status}
+                    </span>
+                    {slot.booking_ref && (
+                      <span style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+                        ({slot.booking_ref})
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
+            {loadingParkingStaff ? 'Loading live parking bays...' : 'No parking bays configured for this restaurant.'}
+          </div>
+        )}
+
+        {/* Security Staff Accounts */}
+        <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.88rem', fontWeight: 700, marginBottom: '0.4rem' }}>
+            <Shield size={15} color="#7BD0FF" />
+            <span>Gate Security Mobile Accounts</span>
+          </div>
+          <p style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+            Create scoped login credentials for gate security guards to toggle live slot availability directly from the DineGo Mobile App.
+          </p>
+
+          {staffError && (
+            <div
+              style={{
+                padding: '0.65rem 0.9rem',
+                borderRadius: 8,
+                backgroundColor: 'rgba(239,68,68,0.1)',
+                border: '1px solid rgba(239,68,68,0.3)',
+                color: '#EF4444',
+                fontSize: '0.78rem',
+                marginBottom: '0.9rem',
+              }}
+            >
+              {staffError}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleCreateSecurityStaff}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+              gap: '0.75rem',
+              marginBottom: '1.15rem',
+            }}
+          >
+            <input
+              type="text"
+              placeholder="Guard Full Name"
+              value={staffName}
+              onChange={(e) => setStaffName(e.target.value)}
+              style={{
+                padding: '0.55rem 0.8rem',
+                borderRadius: 8,
+                backgroundColor: 'var(--bg-card)',
+                border: '1px solid var(--border-color)',
+                color: 'var(--text-primary)',
+                fontSize: '0.82rem',
+              }}
+            />
+            <input
+              type="email"
+              placeholder="security.gate@restaurant.com"
+              value={staffEmail}
+              onChange={(e) => setStaffEmail(e.target.value)}
+              style={{
+                padding: '0.55rem 0.8rem',
+                borderRadius: 8,
+                backgroundColor: 'var(--bg-card)',
+                border: '1px solid var(--border-color)',
+                color: 'var(--text-primary)',
+                fontSize: '0.82rem',
+              }}
+            />
+            <input
+              type="password"
+              placeholder="Password (min 8 chars)"
+              value={staffPassword}
+              onChange={(e) => setStaffPassword(e.target.value)}
+              style={{
+                padding: '0.55rem 0.8rem',
+                borderRadius: 8,
+                backgroundColor: 'var(--bg-card)',
+                border: '1px solid var(--border-color)',
+                color: 'var(--text-primary)',
+                fontSize: '0.82rem',
+              }}
+            />
+            <button
+              type="submit"
+              disabled={creatingStaff || !activeRestaurantId}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.4rem',
+                padding: '0.55rem 1rem',
+                borderRadius: 8,
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                backgroundColor: '#34D399',
+                color: '#0B0F17',
+                cursor: 'pointer',
+                opacity: creatingStaff ? 0.65 : 1,
+              }}
+            >
+              <UserPlus size={15} /> {creatingStaff ? 'Creating...' : 'Create Staff Login'}
+            </button>
+          </form>
+
+          {staffList.length > 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              {staffList.map((member) => (
+                <div
+                  key={member.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.75rem',
+                    padding: '0.65rem 0.9rem',
+                    borderRadius: 8,
+                    backgroundColor: 'var(--bg-card)',
+                    border: '1px solid var(--border-color)',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '0.83rem', fontWeight: 600 }}>{member.name}</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>{member.email}</div>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      padding: '0.2rem 0.55rem',
+                      borderRadius: 999,
+                      backgroundColor: 'rgba(123,208,255,0.12)',
+                      color: '#7BD0FF',
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    Gate Security
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              No gate security accounts assigned to this restaurant yet.
+            </div>
+          )}
         </div>
       </div>
     </div>

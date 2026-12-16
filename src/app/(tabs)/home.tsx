@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { HomeScreen } from '../../screens/HomeScreen';
 import { DemoBanner } from '../../components/DemoBanner';
@@ -18,12 +19,12 @@ export default function HomeTabRoute() {
   const currentUser = user || { name: 'Traveller', email: 'guest@dinego.in' };
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       {DEMO_MODE && <DemoBanner />}
       <View style={styles.screenWrapper}>
         <HomeScreen user={currentUser} onSignOut={handleSignOut} />
       </View>
-    </View>
+    </SafeAreaView>
   );
 }
 

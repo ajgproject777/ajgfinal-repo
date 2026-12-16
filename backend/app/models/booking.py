@@ -10,6 +10,8 @@ if TYPE_CHECKING:
     from app.models.user import User
     from app.models.restaurant import Restaurant
     from app.models.booking_item import BookingItem
+    from app.models.review import Review
+    from app.models.parking_slot import ParkingSlot
 
 
 class Booking(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -61,6 +63,16 @@ class Booking(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         back_populates="booking",
         cascade="all, delete-orphan",
         lazy="selectin",
+    )
+    review: Mapped[Optional["Review"]] = relationship(
+        "Review",
+        back_populates="booking",
+        uselist=False,
+    )
+    parking_slot: Mapped[Optional["ParkingSlot"]] = relationship(
+        "ParkingSlot",
+        back_populates="booking",
+        uselist=False,
     )
 
     def __repr__(self) -> str:

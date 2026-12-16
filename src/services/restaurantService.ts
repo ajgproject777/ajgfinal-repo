@@ -19,7 +19,7 @@ export type RestaurantFilters = {
 
 export type RestaurantResult = RestaurantData;
 
-interface BackendRestaurantOut {
+export interface BackendRestaurantOut {
   id: string;
   name: string;
   tagline?: string | null;
@@ -72,7 +72,7 @@ function normalizeCategory(category: string): MenuItem['category'] {
   return match || 'Main Course';
 }
 
-function mapBackendRestaurant(r: BackendRestaurantOut): RestaurantData {
+export function mapBackendRestaurant(r: BackendRestaurantOut): RestaurantData {
   const validPrice =
     r.price_range === '₹' || r.price_range === '₹₹' || r.price_range === '₹₹₹'
       ? r.price_range

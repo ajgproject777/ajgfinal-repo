@@ -6,6 +6,8 @@ from app.models.verification import RestaurantVerification
 from app.models.menu_item import MenuItem
 from app.models.booking import Booking
 from app.models.booking_item import BookingItem
+from app.models.review import Review
+from app.models.parking_slot import ParkingSlot
 
 __all__ = [
     "Base",
@@ -16,4 +18,6 @@ __all__ = [
     "MenuItem",
     "Booking",
     "BookingItem",
+    "Review",
+    "ParkingSlot",
 ]

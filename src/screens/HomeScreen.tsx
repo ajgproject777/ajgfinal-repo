@@ -12,10 +12,22 @@ import {
   RestaurantResult,
   searchAlongRoute,
 } from '../services/restaurantService';
+import {
+  fetchRecommendations,
+  RecommendationItem,
+  RecommendationPriority,
+} from '../services/reviewService';
 import { useBooking } from '../store/bookingContext';
 import { colors, radius } from '../theme';
 
 type FilterChip = 'all' | 'open' | '₹' | '₹₹' | '₹₹₹';
+
+const AI_PRIORITIES: { id: RecommendationPriority; label: string; icon: string }[] = [
+  { id: 'balanced', label: 'Balanced', icon: 'sparkles-outline' },
+  { id: 'food', label: 'Best Food', icon: 'restaurant-outline' },
+  { id: 'quick_stop', label: 'Quick Stop', icon: 'flash-outline' },
+  { id: 'budget', label: 'Budget', icon: 'wallet-outline' },
+];
 
 const FILTER_CHIPS: { id: FilterChip; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -37,24 +49,49 @@ export function HomeScreen({ user, onSignOut }: { user: AuthUser; onSignOut: () 
   const { routeSearch, setRouteSearch, setDiscoveredRestaurants } = useBooking();
   const [from, setFrom] = useState(routeSearch.from || 'Kochi');
   const [destination, setDestination] = useState(routeSearch.destination || 'Kozhikode');
+  const [activePriority, setActivePriority] = useState<RecommendationPriority>('balanced');
   const [activeFilter, setActiveFilter] = useState<FilterChip>('all');
   const [errors, setErrors] = useState({ from: '', destination: '' });
   const [searchError, setSearchError] = useState('');
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<RestaurantResult[] | null>(null);
+  const [aiMetaById, setAiMetaById] = useState<Record<string, RecommendationItem>>({});
 
   const firstName = user.name.trim().split(' ')[0];
 
-  const loadRestaurants = async (filterChip: FilterChip, queryFrom = from, queryDest = destination) => {
+  const loadRestaurants = async (
+    filterChip: FilterChip,
+    priority: RecommendationPriority = activePriority,
+    queryFrom = from,
+    queryDest = destination
+  ) => {
     setLoading(true);
     setSearchError('');
     try {
-      const data = await searchAlongRoute(
-        { from: queryFrom, destination: queryDest },
-        buildFilters(filterChip)
-      );
-      setResults(data);
-      setDiscoveredRestaurants(data);
+      const filters = buildFilters(filterChip);
+      if (DEMO_MODE) {
+        const data = await searchAlongRoute(
+          { from: queryFrom, destination: queryDest },
+          filters
+        );
+        setResults(data);
+        setAiMetaById({});
+        setDiscoveredRestaurants(data);
+      } else {
+        const recs = await fetchRecommendations({
+          priority,
+          priceRange: filters.priceRange,
+          openOnly: filters.openOnly,
+        });
+        const restaurants = recs.map((item) => item.restaurant);
+        const metaMap: Record<string, RecommendationItem> = {};
+        for (const item of recs) {
+          metaMap[item.restaurant.id] = item;
+        }
+        setResults(restaurants);
+        setAiMetaById(metaMap);
+        setDiscoveredRestaurants(restaurants);
+      }
     } catch (e) {
       setResults(null);
       setSearchError(e instanceof Error ? e.message : 'Search failed. Try again.');
@@ -64,7 +101,7 @@ export function HomeScreen({ user, onSignOut }: { user: AuthUser; onSignOut: () 
   };
 
   useEffect(() => {
-    loadRestaurants('all');
+    loadRestaurants('all', 'balanced');
   }, []);
 
   const handleSearch = async () => {
@@ -89,12 +126,17 @@ export function HomeScreen({ user, onSignOut }: { user: AuthUser; onSignOut: () 
         destination: destination.trim(),
       });
     }
-    await loadRestaurants(activeFilter, from.trim(), destination.trim());
+    await loadRestaurants(activeFilter, activePriority, from.trim(), destination.trim());
   };
 
   const handleSelectFilter = async (chip: FilterChip) => {
     setActiveFilter(chip);
-    await loadRestaurants(chip);
+    await loadRestaurants(chip, activePriority);
+  };
+
+  const handleSelectPriority = async (priority: RecommendationPriority) => {
+    setActivePriority(priority);
+    await loadRestaurants(activeFilter, priority);
   };
 
   const handleOpenRestaurant = (restaurantId: string) => {
@@ -135,6 +177,41 @@ export function HomeScreen({ user, onSignOut }: { user: AuthUser; onSignOut: () 
           error={errors.destination}
         />
         <PrimaryButton title="Find restaurants along route" loadingTitle="Searching route…" loading={loading} onPress={handleSearch} />
+      </View>
+
+      {/* AI Priority Bar */}
+      <View style={styles.aiPrioritySection}>
+        <View style={styles.aiPriorityHeader}>
+          <Ionicons name="sparkles" size={14} color="#F4A574" />
+          <Text style={styles.aiPriorityLabel}>AI Ranking Priority</Text>
+        </View>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.aiPriorityRow}
+        >
+          {AI_PRIORITIES.map((item) => {
+            const isActive = activePriority === item.id;
+            return (
+              <Pressable
+                key={item.id}
+                style={[styles.aiPriorityChip, isActive && styles.aiPriorityChipActive]}
+                onPress={() => handleSelectPriority(item.id)}
+                accessibilityRole="button"
+                accessibilityLabel={`Rank by ${item.label}`}
+              >
+                <Ionicons
+                  name={item.icon as any}
+                  size={13}
+                  color={isActive ? colors.onBrand : '#F4A574'}
+                />
+                <Text style={[styles.aiPriorityText, isActive && styles.aiPriorityTextActive]}>
+                  {item.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {/* Lightweight Filter Chips */}
@@ -194,7 +271,9 @@ export function HomeScreen({ user, onSignOut }: { user: AuthUser; onSignOut: () 
               <Text style={styles.emptyText}>No restaurants or cafes match the selected filter.</Text>
             </View>
           ) : (
-            results.map((r) => (
+            results.map((r) => {
+              const aiMeta = aiMetaById[r.id];
+              return (
               <Pressable
                 key={r.id}
                 style={styles.card}
@@ -202,12 +281,27 @@ export function HomeScreen({ user, onSignOut }: { user: AuthUser; onSignOut: () 
                 accessibilityRole="button"
                 accessibilityLabel={`View details for ${r.name}`}
               >
-                <Image source={{ uri: r.imageUri }} style={styles.cardImage} />
+                <View>
+                  <Image source={{ uri: r.imageUri }} style={styles.cardImage} />
+                  {aiMeta?.isTopPick && (
+                    <View style={styles.topPickBadge}>
+                      <Ionicons name="sparkles" size={11} color="#fff" />
+                      <Text style={styles.topPickText}>Top AI Pick</Text>
+                    </View>
+                  )}
+                </View>
                 <View style={styles.cardBody}>
                   <View style={styles.cardTitleRow}>
                     <Text style={styles.cardName} numberOfLines={1}>
                       {r.name}
                     </Text>
+                    {aiMeta && (
+                      <View style={styles.aiMatchPill}>
+                        <Text style={styles.aiMatchText}>
+                          {Math.round(aiMeta.aiScore)}% AI Match
+                        </Text>
+                      </View>
+                    )}
                     {r.isSample && (
                       <View style={styles.sampleBadge}>
                         <Text style={styles.sampleBadgeText}>SAMPLE</Text>
@@ -254,7 +348,8 @@ export function HomeScreen({ user, onSignOut }: { user: AuthUser; onSignOut: () 
                   </View>
                 </View>
               </Pressable>
-            ))
+              );
+            })
           )}
         </View>
       )}
@@ -269,7 +364,50 @@ const styles = StyleSheet.create({
   title: { color: colors.foreground, fontSize: 26, fontWeight: '800', marginBottom: 6 },
   subtitle: { color: colors.mutedForeground, fontSize: 14, marginBottom: 20, lineHeight: 20 },
   routeCard: { backgroundColor: colors.muted, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: 16 },
-  filterChipsRow: { gap: 8, marginTop: 16, paddingBottom: 2 },
+  aiPrioritySection: { marginTop: 16 },
+  aiPriorityHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
+  aiPriorityLabel: { color: '#F4A574', fontSize: 12, fontWeight: '700', letterSpacing: 0.4, textTransform: 'uppercase' },
+  aiPriorityRow: { gap: 8, paddingBottom: 2 },
+  aiPriorityChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(244, 165, 116, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(244, 165, 116, 0.3)',
+    borderRadius: radius.pill,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+  },
+  aiPriorityChipActive: {
+    backgroundColor: colors.brand,
+    borderColor: colors.brand,
+  },
+  aiPriorityText: { color: '#F4A574', fontSize: 12, fontWeight: '700' },
+  aiPriorityTextActive: { color: colors.onBrand },
+  topPickBadge: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(212, 98, 26, 0.94)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  topPickText: { color: '#fff', fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
+  aiMatchPill: {
+    backgroundColor: 'rgba(110, 231, 183, 0.14)',
+    borderColor: 'rgba(110, 231, 183, 0.35)',
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  aiMatchText: { color: '#6EE7B7', fontSize: 10, fontWeight: '800' },
+  filterChipsRow: { gap: 8, marginTop: 12, paddingBottom: 2 },
   filterChip: {
     backgroundColor: colors.card,
     borderWidth: 1,

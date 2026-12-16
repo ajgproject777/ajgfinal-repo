@@ -13,8 +13,16 @@ from app.models import (
     MenuItem,
     Booking,
     BookingItem,
+    Review,
+    ParkingSlot,
 )
-from app.seed import SEED_RESTAURANTS, SEED_MENUS, seed_data
+from app.seed import (
+    DEFAULT_PARKING_SLOT_CODES,
+    SEED_RESTAURANTS,
+    SEED_MENUS,
+    SEED_REVIEWS,
+    seed_data,
+)
 
 
 EXPECTED_TABLES = {
@@ -25,6 +33,8 @@ EXPECTED_TABLES = {
     "menu_items",
     "bookings",
     "booking_items",
+    "reviews",
+    "parking_slots",
 }
 
 
@@ -48,6 +58,13 @@ def test_restaurant_extended_columns_exist():
         "detour_minutes",
         "amenities",
         "is_open",
+        "ai_absa_food",
+        "ai_absa_service",
+        "ai_absa_ambience",
+        "ai_absa_value",
+        "ai_nrc_score",
+        "ai_liwc_score",
+        "ai_dominant_emotion",
     }
     assert expected_extended.issubset(cols)
 
@@ -80,6 +97,15 @@ def test_foreign_keys_and_ondelete_rules():
     assert fk_map("booking_items") == {
         ("booking_id", "bookings", "id"): "CASCADE",
         ("menu_item_id", "menu_items", "id"): "SET NULL",
+    }
+    assert fk_map("reviews") == {
+        ("restaurant_id", "restaurants", "id"): "CASCADE",
+        ("user_id", "users", "id"): "CASCADE",
+        ("booking_id", "bookings", "id"): "SET NULL",
+    }
+    assert fk_map("parking_slots") == {
+        ("restaurant_id", "restaurants", "id"): "CASCADE",
+        ("booking_id", "bookings", "id"): "SET NULL",
     }
 
 
@@ -145,17 +171,26 @@ def test_postgresql_ddl_compiles_for_all_tables():
 @pytest.mark.asyncio
 async def test_seed_data_is_idempotent():
     class _ScalarResult:
-        def __init__(self, value):
+        def __init__(self, value=None, items=None):
             self._value = value
+            self._items = items or []
 
         def scalar_one_or_none(self):
             return self._value
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._items
 
     class _InMemorySeedSession:
         def __init__(self):
             self.users = {}
             self.restaurants = {}
             self.menu_items = {}
+            self.reviews = {}
+            self.parking_slots = {}
             self.committed = 0
 
         async def execute(self, stmt):
@@ -174,6 +209,18 @@ async def test_seed_data_is_idempotent():
                 values = list(params.values())
                 rest_id, item_name = values[0], values[1]
                 return _ScalarResult(self.menu_items.get((rest_id, item_name)))
+            if entity is Review:
+                values = list(params.values())
+                if len(values) == 3:
+                    rest_id, user_id, comment = values
+                    return _ScalarResult(self.reviews.get((rest_id, user_id, comment)))
+                rest_id = values[0]
+                matching = [r for (r_id, _, _), r in self.reviews.items() if r_id == rest_id]
+                return _ScalarResult(items=matching)
+            if entity is ParkingSlot:
+                values = list(params.values())
+                rest_id, slot_code = values[0], values[1]
+                return _ScalarResult(self.parking_slots.get((rest_id, slot_code)))
             return _ScalarResult(None)
 
         def add(self, obj):
@@ -185,6 +232,10 @@ async def test_seed_data_is_idempotent():
                 self.restaurants[obj.name] = obj
             elif isinstance(obj, MenuItem):
                 self.menu_items[(obj.restaurant_id, obj.name)] = obj
+            elif isinstance(obj, Review):
+                self.reviews[(obj.restaurant_id, obj.user_id, obj.comment)] = obj
+            elif isinstance(obj, ParkingSlot):
+                self.parking_slots[(obj.restaurant_id, obj.slot_code)] = obj
 
         async def flush(self):
             pass
@@ -194,16 +245,21 @@ async def test_seed_data_is_idempotent():
 
     session = _InMemorySeedSession()
     first = await seed_data(session)
-    assert first["users_created"] == 3
+    assert first["users_created"] == 4
     assert first["restaurants_created"] == len(SEED_RESTAURANTS) == 5
     expected_menu_count = sum(len(items) for items in SEED_MENUS.values())
     assert first["menu_items_created"] == expected_menu_count == 25
+    expected_review_count = sum(len(items) for items in SEED_REVIEWS.values())
+    assert first["reviews_created"] == expected_review_count == 18
+    assert first["parking_slots_created"] == len(SEED_RESTAURANTS) * len(DEFAULT_PARKING_SLOT_CODES) == 40
 
     second = await seed_data(session)
     assert second == {
         "users_created": 0,
         "restaurants_created": 0,
         "menu_items_created": 0,
+        "reviews_created": 0,
+        "parking_slots_created": 0,
         "restaurants_updated": 0,
         "menu_items_updated": 0,
     }
@@ -212,11 +268,18 @@ async def test_seed_data_is_idempotent():
 @pytest.mark.asyncio
 async def test_seed_data_renames_legacy_highway_dhaba_66():
     class _ScalarResult:
-        def __init__(self, value):
+        def __init__(self, value=None, items=None):
             self._value = value
+            self._items = items or []
 
         def scalar_one_or_none(self):
             return self._value
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self._items
 
     class _LegacySeedSession:
         def __init__(self):

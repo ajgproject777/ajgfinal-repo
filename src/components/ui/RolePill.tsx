@@ -50,7 +50,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceLow,
     borderRadius: radius.pill,
     padding: 3,
-    marginBottom: spacing.md,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
   },
